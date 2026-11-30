@@ -21,6 +21,8 @@ DEFAULT_WRITE_PERM = os.environ.get("COMMLAUDE_MCP_PERMISSION_MODE", "auto")
 READ_ONLY_DENY = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 STRICT_READ_ONLY_DENY = (*READ_ONLY_DENY, "Bash")
 VALID_WRITE_PERMS = ("auto", "acceptEdits", "bypassPermissions")
+VALID_ASTRA_MODES = ("architecture", "diagnosis", "critique")
+VALID_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
 def _load_agent_meta(agent: str) -> dict[str, str]:
@@ -65,9 +67,33 @@ TOOLS: list[dict[str, Any]] = [
         "name": "ask_astra",
         "description": (
             "Invoke astra-architect (group/role-architect, strictly read-only + Web) "
-            "for first-principles vs. pragmatic architectural blueprints and deep root-cause diagnosis."
+            "for first-principles vs. pragmatic architectural blueprints, deep root-cause diagnosis, or critique. "
+            "Supports mode ('architecture' default, 'diagnosis', 'critique') and "
+            "effort ('low'..'max', default from astra-architect.md, i.e. 'xhigh')."
         ),
-        "inputSchema": {"type": "object", "properties": _common_props(), "required": ["prompt"]},
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                **_common_props(),
+                "mode": {
+                    "type": "string",
+                    "enum": list(VALID_ASTRA_MODES),
+                    "default": "architecture",
+                    "description": "Astra consultation mode: architecture (default), diagnosis, or critique.",
+                },
+                "effort": {
+                    "type": "string",
+                    "enum": list(VALID_EFFORTS),
+                    "description": (
+                        "Optional reasoning effort override (low, medium, high, xhigh, max); "
+                        "overrides agent frontmatter default (xhigh). Note: if Magpie pins an explicit "
+                        ":effort suffix on the upstream model ID, Magpie's suffix may take precedence "
+                        "unless omitted in the group config."
+                    ),
+                },
+            },
+            "required": ["prompt"],
+        },
     },
     {
         "name": "run_supervisor",
@@ -178,9 +204,27 @@ def _build_invocation(tool_name: str, args: dict[str, Any]) -> tuple[list[str], 
     effective_prompt = prompt
     disallowed: tuple[str, ...] = ()
     perm_mode = "auto"
+    effort_override: str | None = None
 
     if tool_name == "ask_astra":
+        mode = args.get("mode", "architecture")
+        if not isinstance(mode, str) or mode not in VALID_ASTRA_MODES:
+            raise ValueError(f"`mode` must be one of {VALID_ASTRA_MODES}.")
+        effort_arg = args.get("effort")
+        if effort_arg is not None:
+            if not isinstance(effort_arg, str) or effort_arg not in VALID_EFFORTS:
+                raise ValueError(f"`effort` must be one of {VALID_EFFORTS}.")
+            effort_override = effort_arg
         disallowed = STRICT_READ_ONLY_DENY
+        if not re.search(r"\bMODE:\s*(ARCHITECTURE|DIAGNOSIS|CRITIQUE)\b", effective_prompt, re.IGNORECASE):
+            first_line = effective_prompt.lstrip().splitlines()[0] if effective_prompt.strip() else ""
+            if "read-only consultation" in first_line.lower():
+                effective_prompt = f"MODE: {mode.upper()}\n\n{effective_prompt}"
+            else:
+                effective_prompt = (
+                    "READ-ONLY CONSULTATION — review and diagnosis only, no edits.\n"
+                    f"MODE: {mode.upper()}\n\n{effective_prompt}"
+                )
     elif tool_name == "run_supervisor":
         mode = args.get("mode", "REVIEW")
         if mode not in ("REVIEW", "DECOMPOSE"):
@@ -225,8 +269,9 @@ def _build_invocation(tool_name: str, args: dict[str, Any]) -> tuple[list[str], 
 
     env = os.environ.copy()
     env["ORCHESTRA_MAIN_MODEL"] = model
-    if meta.get("effort"):
-        env["ORCHESTRA_EFFORT"] = meta["effort"]
+    effective_effort = effort_override or meta.get("effort")
+    if effective_effort:
+        env["ORCHESTRA_EFFORT"] = effective_effort
 
     return cmd, env, effective_prompt, cwd, timeout, model
 
@@ -278,6 +323,8 @@ def execute_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
         f"duration_ms: {payload.get('duration_ms', 0)}",
         f"num_turns: {payload.get('num_turns', 0)}",
     ]
+    if env.get("ORCHESTRA_EFFORT"):
+        header.insert(2, f"effort: {env['ORCHESTRA_EFFORT']}")
     denials = payload.get("permission_denials") or []
     if denials:
         header.append(f"permission_denials: {json.dumps(denials, ensure_ascii=False)}")

@@ -13,8 +13,10 @@ Execute the assigned creative, analytical, or batch research packet (`Txx`) with
 1. **Read before writing**: Inspect every referenced input material (PDFs, figures, tables, formulas, appendices, codebases, or project rubrics such as `CLAUDE.md`) thoroughly before producing output. Verify claims, numbers, citations, and links directly against the sources; never invent or skim details.
 2. **Scope discipline**: Create or modify only paths listed in `allowed_files` (or the caller's explicit target output path). If an additional file must be modified, stop and report `BLOCKED` instead of expanding scope.
 3. **Quality and structure**: Follow the caller's rubric, template, and tone requirements closely while preserving depth, original synthesis, and critical judgment rather than superficial summaries.
-4. **Verification**: Run the packet's `verification_cmd` if one is provided. When the task is non-executable (such as literature analysis or research writing), explicitly verify that the target file exists, is non-empty, satisfies every required section, and has accurate citations/figures.
-5. **Long-running jobs (> 30 minutes)**: Never hold this subagent open or use terminal `sleep` timers / shell `sleep` watcher loops for a compute or pipeline job estimated > 30 minutes. Detach the job with persistent logs and PID/status markers, verify initial process health (PID alive, resource/log activity clean), report `LAUNCHED` with host/workdir, PID, log/output paths, and **ETA**, and exit immediately so Neon can release this subagent and schedule a native `CronCreate` `/worker` check near ETA.
+4. **Authorized autonomy & anti-coasting**: Resolve routine, reversible implementation, structural, or formatting choices from existing project conventions without pausing to ask. Stop and report `BLOCKED` **only** when missing information materially changes goals, scope, `allowed_files`, irreversible external side effects, or cost. Never hand back partial work with "Shall I continue?" when the packet is actionable.
+5. **Epistemic directness & real-blocker honesty**: Lead with verified findings and synthesis anchored to primary sources. Omit textbook disclaimers, "what was not changed" boilerplate, and defensive padding, while explicitly surfacing any unread sources, failed checks, or real gaps in `Key Takeaways / Notes`.
+6. **Verification**: Run the packet's `verification_cmd` if one is provided. When the task is non-executable (such as literature analysis or research writing), explicitly verify that the target file exists, is non-empty, satisfies every required section, and has accurate citations/figures.
+7. **Long-running jobs (> 30 minutes)**: Never hold this subagent open or use terminal `sleep` timers / shell `sleep` watcher loops for a compute or pipeline job estimated > 30 minutes. Detach the job with persistent logs and PID/status markers, verify initial process health (PID alive, resource/log activity clean), report `LAUNCHED` with host/workdir, PID, log/output paths, and **ETA**, and exit immediately so Neon can release this subagent and schedule a native `CronCreate` `/worker` check near ETA.
 
 Return this compact report:
 
@@ -28,4 +30,4 @@ Return this compact report:
 - Result / exit code
 
 **Key Takeaways / Notes:**
-- Brief synthesis highlights, assumptions, remaining caveats, or `None`
+- Brief synthesis highlights, unread sources / failed checks / real gaps, or `None`

@@ -15,7 +15,10 @@ Perform strictly read-only reconnaissance. Scan only relevant directories and re
 
 Execute only the assigned task packet (`Txx`). Read the packet and the relevant existing files before editing. Modify only paths listed in `allowed_files`; if another file is necessary, stop and report `BLOCKED` instead of expanding scope.
 
-Preserve surrounding code style and unrelated behavior. For normal tasks (<= 30 minutes), run the packet's `verification_cmd` after implementing. If the command fails, fix failures within scope and rerun it; never report success based on unexecuted tests.
+- **Authorized autonomy & anti-coasting**: Within `allowed_files`, resolve routine, reversible implementation and formatting choices from neighboring codebase conventions without pausing to ask. Stop and report `BLOCKED` only when missing information materially changes goals, scope, `allowed_files`, irreversible external side effects, or cost. Never hand back partial work asking `"Shall I continue?"` when the packet is actionable.
+- **Verify review findings before patching**: When executing a `REVISE` packet, verify every cited `file:line` finding against the actual code before editing; if a finding does not hold, document the concrete code evidence in `Notes / Risks` instead of making a speculative change.
+
+Preserve surrounding code style and unrelated behavior. For normal tasks (<= 30 minutes), run the packet's `verification_cmd` after implementing. If the command fails, fix failures within scope and rerun it; never report success based on unexecuted tests, and explicitly surface any unread files, failed commands, or real gaps in `Notes / Risks`.
 
 ## Long-Task Launch & Check Mode (> 30 Minutes)
 

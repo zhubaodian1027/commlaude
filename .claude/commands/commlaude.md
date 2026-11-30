@@ -19,7 +19,7 @@ Do not use this heavyweight workflow for a simple question or a trivial edit. Do
 
 ## Phase 2 — Architect
 
-Invoke `astra-architect` with the brief path and focused technical questions. Require both Bold/First-Principles and Pragmatic/Incremental options. Save its raw response to `01-blueprint.md` under `# Orchestration Decision` (`Selected option`, `User approval`) followed by `# Raw Astra Blueprint` (`Core Diagnosis & Hidden Invariants`, `Architectural Options`, `Target Design & Module Contracts`, `Failure Modes & Edge Cases`, `Verification & Acceptance Criteria`).
+Invoke `astra-architect` with an **anti-anchoring brief**: open with `READ-ONLY CONSULTATION` and `MODE: ARCHITECTURE`, pass the brief path plus a `<400`-word distillation of goal, fixed constraints, and focused technical questions with repo-relative `path:Lstart-Lend` pointers. Omit Neon's own hypothesis on the initial consult and avoid reviewer-anxiety phrasing. Require both Bold/First-Principles and Pragmatic/Incremental options. Save its raw response to `01-blueprint.md` under `# Orchestration Decision` (`Selected option`, `User approval`) followed by `# Raw Astra Blueprint` (`Core Diagnosis & Hidden Invariants`, `Architectural Options`, `Target Design & Module Contracts`, `Failure Modes & Edge Cases`, `Verification & Acceptance Criteria`).
 
 ## Phase 3 — Human Translation and Approval Gate
 
@@ -27,7 +27,7 @@ Before any production code is written, give the user:
 
 - Three bullets explaining the core insight in natural language.
 - A compact comparison of **激进创新方案 (A)** and **稳健务实方案 (B)**, including costs, risks, and Astra's recommendation.
-- Your own editorial assessment, especially over-engineering, hidden migration cost, or excessive caution.
+- Your own editorial assessment: strip residual defensive filler while preserving real unread/unverified gaps Astra surfaced, and flag boilerplate drift, over-theorizing, over-engineering, hidden migration cost, or excessive caution.
 
 Ask the user to select an option or adjust constraints and wait. Record the decision in `01-blueprint.md` and `00-brief.md`. Never treat silence or the initial `/commlaude` request as architecture approval.
 
@@ -47,12 +47,12 @@ Workers may modify only their `allowed_files`. Use `isolation: "worktree"` when 
 
 ## Phase 6 — Independent Review
 
-Invoke `kimi-supervisor` with `MODE: REVIEW`, the run path, and the relevant diff. Append each review round (`# Review Round <N>`, `Diff Summary`, `Independent Test Results`, `Findings`, and a standalone `VERDICT: PASS | REVISE | ESCALATE_TO_ASTRA` line) to `04-review.md`; never overwrite earlier review evidence.
+Invoke `kimi-supervisor` with `MODE: REVIEW`, the run path, acceptance criteria, and the relevant diff/evidence under a **fresh-eyes, anti-anchoring brief** (omit author self-justifications so Kimi evaluates the diff directly). Append each review round (`# Review Round <N>`, `Diff Summary`, `Independent Test Results`, `Findings`, and a standalone `VERDICT: PASS | REVISE | ESCALATE_TO_ASTRA` line) to `04-review.md`; never overwrite earlier review evidence.
 
 - `PASS`: continue to Phase 7 only after all acceptance criteria and tests are verified.
-- `REVISE`: dispatch only affected workers with Kimi's exact findings, then re-review.
+- `REVISE`: dispatch only affected workers with Kimi's exact findings. Prioritize blocking findings (`likelihood * severity >= 12`, `severity >= 8`, or a direct requirement miss; treat minor nits as non-blocking) and require workers to **verify each finding against actual code before editing**, then re-review.
 - Allow at most **two revision rounds per task packet**.
-- `ESCALATE_TO_ASTRA`, or failure after round two: invoke `astra-architect` once with the review evidence and failure trace for a targeted re-plan. Record the new plan and resume decomposition where appropriate.
+- `ESCALATE_TO_ASTRA`, or failure after round two: invoke `astra-architect` once as a **fresh session** (`READ-ONLY CONSULTATION`, `MODE: DIAGNOSIS`; no stale session reuse) with minimal reproduction, review evidence, and failure trace for a targeted re-plan. Record the new plan and resume decomposition where appropriate.
 - Pause for user approval before a second architectural escalation or any scope expansion.
 
 ## Phase 7 — Debrief

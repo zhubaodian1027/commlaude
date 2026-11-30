@@ -212,7 +212,7 @@ ln -sfn /path/to/commlaude/integrations/antigravity/skills/commlaude ~/.gemini/c
 
 | MCP 工具 | 底层子代理与路由组 | 权限边界与用途 |
 | --- | --- | --- |
-| `ask_astra` | `astra-architect`（`group/role-architect`） | 严格只读（禁用 `Edit/Write/MultiEdit/NotebookEdit/Bash`） |
+| `ask_astra` | `astra-architect`（`group/role-architect`，默认 `effort=xhigh`） | 严格只读（禁用 `Edit/Write/MultiEdit/NotebookEdit/Bash`）；支持 `mode="architecture" \| "diagnosis" \| "critique"` 与 `effort="low" \| "medium" \| "high" \| "xhigh" \| "max"` |
 | `run_supervisor` | `kimi-supervisor`（`group/role-supervisor`） | 只读 + 安全 `Bash` 验证；默认 `mode="REVIEW"`，支持 `mode="DECOMPOSE"` |
 | `run_worker` | `worker`（`group/role-worker-code`） | 支持 `mode="execution"` 或严格只读 `mode="scout"`，可选 `worktree: true` |
 | `run_smart_worker` | `smart-worker`（`group/role-smart-worker`，`effort=high`） | 批量论文精读、文献综述与深度写作，可选 `worktree: true` |

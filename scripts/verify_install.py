@@ -200,6 +200,49 @@ def main() -> int:
     if worker_agent.is_file() and "LAUNCHED" not in worker_agent.read_text(encoding="utf-8"):
         errors.append("worker.md: missing LAUNCHED status for >30m long-task release")
 
+    astra_agent = ROOT / ".claude/agents/astra-architect.md"
+    if astra_agent.is_file():
+        astra_fields = frontmatter(astra_agent)
+        if astra_fields.get("effort") not in {"low", "medium", "high", "xhigh", "max"}:
+            errors.append("astra-architect.md: frontmatter effort must be one of low|medium|high|xhigh|max")
+        astra_text = astra_agent.read_text(encoding="utf-8")
+        for mode_token in ("MODE: ARCHITECTURE", "MODE: DIAGNOSIS", "MODE: CRITIQUE"):
+            if mode_token not in astra_text:
+                errors.append(f"astra-architect.md: missing contract section {mode_token}")
+
+    kimi_agent = ROOT / ".claude/agents/kimi-supervisor.md"
+    if kimi_agent.is_file():
+        kimi_text = kimi_agent.read_text(encoding="utf-8")
+        for token in ("MODE: DECOMPOSE", "MODE: REVIEW", "likelihood * severity >= 12"):
+            if token not in kimi_text:
+                errors.append(f"kimi-supervisor.md: missing contract token {token}")
+
+    command_skill_sync = (
+        ("astra", "astra-council", ("READ-ONLY CONSULTATION", "MODE:")),
+        ("commlaude", "model-orchestra", ("MODE: ARCHITECTURE", "MODE: DIAGNOSIS", "likelihood * severity >= 12")),
+        ("kimi", "fast-delegate", ("MODE: DIAGNOSIS", "likelihood * severity >= 12")),
+        ("reviewer", "reviewer-direct", ("MODE: REVIEW", "likelihood * severity >= 12")),
+        ("smarter", "smart-worker-direct", ("allowed_files",)),
+    )
+    for cmd_name, skill_dir, tokens in command_skill_sync:
+        cmd_path = ROOT / ".claude/commands" / f"{cmd_name}.md"
+        skill_path = ROOT / ".claude/skills" / skill_dir / "SKILL.md"
+        if cmd_path.is_file() and skill_path.is_file():
+            cmd_text = cmd_path.read_text(encoding="utf-8")
+            skill_text = skill_path.read_text(encoding="utf-8")
+            for token in tokens:
+                if token not in cmd_text:
+                    errors.append(f"{cmd_path.relative_to(ROOT)}: missing synced contract token {token!r}")
+                if token not in skill_text:
+                    errors.append(f"{skill_path.relative_to(ROOT)}: missing synced contract token {token!r}")
+
+    ag_skill = ROOT / "integrations/antigravity/skills/commlaude/SKILL.md"
+    if ag_skill.is_file():
+        ag_text = ag_skill.read_text(encoding="utf-8")
+        for token in ("ask_astra", "effort", "diagnosis", "critique", "likelihood * severity >= 12"):
+            if token not in ag_text:
+                errors.append(f"{ag_skill.relative_to(ROOT)}: missing contract token {token!r}")
+
     if errors:
         print("Configuration verification failed:", file=sys.stderr)
         for error in errors:

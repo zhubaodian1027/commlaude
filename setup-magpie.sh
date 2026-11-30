@@ -36,7 +36,9 @@ fi
 # environment variables (comma-separated model IDs in priority order) to adapt
 # to your own provider/model pool without editing agents or skills.
 ROLE_COMMUNICATOR_MODELS="${ROLE_COMMUNICATOR_MODELS:-agy-cli/gemini-4-neon}"
-ROLE_ARCHITECT_MODELS="${ROLE_ARCHITECT_MODELS:-codex/gpt-6.2-astra:xhigh,agy-cli/gemini-4-carbon,codex/gpt-6.2-sol:high}"
+# Omit `:xhigh` on gpt-6.2-astra so CLI `--effort` (default `xhigh` via astra-architect.md)
+# and MCP `ask_astra(effort=...)` can dynamically adjust reasoning effort per call.
+ROLE_ARCHITECT_MODELS="${ROLE_ARCHITECT_MODELS:-codex/gpt-6.2-astra,agy-cli/gemini-4-carbon,codex/gpt-6.2-sol:high}"
 ROLE_SUPERVISOR_MODELS="${ROLE_SUPERVISOR_MODELS:-agy-cli/gemini-4-carbon,kimi/k3.1-pro,agy-cli/gemini-4-neon}"
 ROLE_WORKER_CODE_MODELS="${ROLE_WORKER_CODE_MODELS:-agy-cli/gemini-4-hydrogen,deepseek/deepseek-flash}"
 ROLE_SMART_WORKER_MODELS="${ROLE_SMART_WORKER_MODELS:-agy-cli/gemini-4-carbon,kimi/k3.1-pro,codex/gpt-6.2-sol:high}"

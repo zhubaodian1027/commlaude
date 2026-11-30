@@ -14,7 +14,10 @@ Every run lives at `.orchestra/<YYYYMMDD-HHMMSS>-<slug>/`. Treat worker and revi
 <relevant paths, architecture, commands, and scout findings>
 
 ## Constraints
-<compatibility, style, budget, allowed dependencies, and operational limits>
+<fixed constraints: compatibility, style, budget, allowed dependencies, operational limits, and "must not be..." anti-specs>
+
+## Open Choices
+<user-visible design or architectural choices where Astra may diverge; omit or write `None` when fixed>
 
 ## Non-Goals
 <explicitly excluded work>
@@ -28,7 +31,7 @@ Every run lives at `.orchestra/<YYYYMMDD-HHMMSS>-<slug>/`. Treat worker and revi
 
 ## `01-blueprint.md`
 
-Preserve Astra's five sections verbatim under a clearly separated orchestration header:
+Preserve Astra's `MODE: ARCHITECTURE` five sections verbatim under a clearly separated orchestration header:
 
 ```markdown
 # Orchestration Decision
@@ -42,6 +45,8 @@ Preserve Astra's five sections verbatim under a clearly separated orchestration 
 ## Failure Modes & Edge Cases
 ## Verification & Acceptance Criteria
 ```
+
+If an `ESCALATE_TO_ASTRA` re-plan occurs during review, append a fresh-session `# Escalation Re-Plan (MODE: DIAGNOSIS)` section preserving Astra's `Root Cause & Evidence`, `Minimal Fix & Invariants`, `Decisive Verification`, and `Unverified Gaps & Real Blockers` verbatim rather than overwriting the original blueprint.
 
 ## `02-tasks.json`
 
@@ -91,10 +96,12 @@ Rules:
 
 ## `04-review.md`
 
-Append one section per review round; never overwrite earlier review evidence.
+Append one section per review round; never overwrite earlier review evidence. Each round starts with the single verdict line matching `kimi-supervisor.md`:
 
 ```markdown
 # Review Round <N>
+
+VERDICT: PASS | REVISE | ESCALATE_TO_ASTRA
 
 ## Diff Summary
 <actual files and behavioral changes inspected>
@@ -102,10 +109,14 @@ Append one section per review round; never overwrite earlier review evidence.
 ## Independent Test Results
 - `command` — exit code and key result
 
-## Findings
-<ordered findings with file:line references, or None>
+## Blocking Findings
+<numbered findings with file:line, severity (1-10), likelihood (1-10), failure mechanism, and concrete fix for issues meeting likelihood * severity >= 12, severity >= 8, or direct requirement misses; or None>
 
-VERDICT: PASS | REVISE | ESCALATE_TO_ASTRA
+## Non-Blocking Notes
+<minor nits below the blocking threshold, or None>
+
+## Unverified Checks / Real Gaps
+<skipped tests, unreadable files, or environment limits; or None>
 ```
 
-The verdict line itself must contain exactly one verdict. A `REVISE` verdict maps every fix to a task ID. An escalation includes a minimal reproduction and a focused question for Astra.
+The verdict line itself must appear at the start of the review output and contain exactly one verdict. A `REVISE` verdict maps every blocking fix to a task ID (and workers verify each cited `file:line` against actual code before patching). An escalation includes a minimal reproduction and one focused question for a fresh-session `MODE: DIAGNOSIS` Astra call.

@@ -212,7 +212,7 @@ All four tools run concurrently (supporting parallel waves), accept `cwd` and `s
 
 | MCP Tool | Underlying Agent & Route | Tool Boundary & Usage |
 | --- | --- | --- |
-| `ask_astra` | `astra-architect` (`group/role-architect`) | Strictly read-only (`Edit/Write/MultiEdit/NotebookEdit/Bash` disallowed) |
+| `ask_astra` | `astra-architect` (`group/role-architect`, default `effort=xhigh`) | Strictly read-only (`Edit/Write/MultiEdit/NotebookEdit/Bash` disallowed); supports `mode="architecture" \| "diagnosis" \| "critique"` and `effort="low" \| "medium" \| "high" \| "xhigh" \| "max"` |
 | `run_supervisor` | `kimi-supervisor` (`group/role-supervisor`) | Read-only + safe `Bash`; defaults to `mode="REVIEW"`, supports `mode="DECOMPOSE"` |
 | `run_worker` | `worker` (`group/role-worker-code`) | `mode="execution"` or read-only `mode="scout"`; optional `worktree: true` |
 | `run_smart_worker` | `smart-worker` (`group/role-smart-worker`, `effort=high`) | Deep reading, synthesis & writing; optional `worktree: true` |

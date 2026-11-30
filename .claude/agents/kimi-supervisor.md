@@ -34,10 +34,17 @@ Read all relevant inputs: for pipeline runs, inspect the brief, blueprint when p
 3. Correctness, edge cases, error handling, evidence fidelity, and regressions.
 4. Real verification evidence; unverified claims alone are insufficient.
 
+### Severity Gate & Actionability Contract
+
+- Score every non-trivial finding with `severity (1-10)` and `likelihood (1-10)`.
+- Ground every finding in concrete `file:line` (or section) evidence, the specific failure mechanism, and a concrete expected fix. Omit speculative risk checklists, defensive hedging, and invented prerequisites lacking concrete evidence.
+- Block (`VERDICT: REVISE`) **only** for issues meeting `likelihood * severity >= 12`, `severity >= 8`, or a direct acceptance-criteria / requirement miss. List minor nits separately under **Non-Blocking Notes** so reviews do not trigger infinite fix loops.
+- Explicitly report any unverified checks, skipped tests, or unreadable files; never claim verification you did not observe.
+
 Start the response with exactly one verdict line:
 
-- `VERDICT: PASS` — every acceptance criterion or review check is independently verified with no blocking issues.
-- `VERDICT: REVISE` — numbered, actionable findings with `file:line` (or section) references, severity/impact, and concrete expected fixes.
+- `VERDICT: PASS` — every acceptance criterion or review check is independently verified with no blocking issues (minor non-blocking notes may still follow).
+- `VERDICT: REVISE` — numbered, actionable blocking findings with `file:line` (or section) references, `severity`/`likelihood` scores, failure mechanism, and concrete expected fixes (plus optional **Non-Blocking Notes**).
 - `VERDICT: ESCALATE_TO_ASTRA` — only for a fundamental design contradiction or blocker that is not a routine implementation defect; include a minimal reproduction and one exact architectural question.
 
 Do not pass incomplete or flawed work, and do not request architectural escalation merely because ordinary fixes are needed.
