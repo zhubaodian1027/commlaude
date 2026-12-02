@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 MAGPIE="${MAGPIE:-/Applications/Magpie.app/Contents/MacOS/magpie}"
 STATE="$ROOT/.magpie-setup-state"
-ROLE_GROUPS=(role-communicator role-architect role-supervisor role-worker-code role-smart-worker role-auto-mode)
+ROLE_GROUPS=(role-communicator role-architect role-supervisor role-worker-code role-smart-worker role-critic role-auto-mode)
 
 if [[ ! -x "$MAGPIE" ]]; then
   printf 'Magpie not found at %s; set MAGPIE to its executable.\n' "$MAGPIE" >&2
@@ -29,10 +29,10 @@ if [[ ! -f "$STATE" ]]; then
   umask 077
   printf 'profile=%s\ncreated_at=%s\n' "$PROFILE" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$STATE"
 else
-  printf 'Existing setup state found; refreshing only the six orchestra groups.\n'
+  printf 'Existing setup state found; refreshing only the seven orchestra groups.\n'
 fi
 
-# Reference defaults for the six semantic role groups. Override any group via
+# Reference defaults for the seven semantic role groups. Override any group via
 # environment variables (comma-separated model IDs in priority order) to adapt
 # to your own provider/model pool without editing agents or skills.
 ROLE_COMMUNICATOR_MODELS="${ROLE_COMMUNICATOR_MODELS:-agy-cli/gemini-4-neon}"
@@ -42,6 +42,8 @@ ROLE_ARCHITECT_MODELS="${ROLE_ARCHITECT_MODELS:-codex/gpt-6.2-astra,agy-cli/gemi
 ROLE_SUPERVISOR_MODELS="${ROLE_SUPERVISOR_MODELS:-agy-cli/gemini-4-carbon,kimi/k3.1-pro,agy-cli/gemini-4-neon}"
 ROLE_WORKER_CODE_MODELS="${ROLE_WORKER_CODE_MODELS:-agy-cli/gemini-4-hydrogen,deepseek/deepseek-flash}"
 ROLE_SMART_WORKER_MODELS="${ROLE_SMART_WORKER_MODELS:-agy-cli/gemini-4-carbon,kimi/k3.1-pro,codex/gpt-6.2-sol:high}"
+# Omit `:effort` suffix on primary model so critic.md (`effort: high`) and MCP `run_critic(effort=...)` apply cleanly.
+ROLE_CRITIC_MODELS="${ROLE_CRITIC_MODELS:-codex/gpt-6.2-sol,kimi/k3.1-pro,agy-cli/gemini-4-carbon}"
 ROLE_AUTO_MODE_MODELS="${ROLE_AUTO_MODE_MODELS:-deepseek/deepseek-flash,zcode/GLM-5.3-Flash}"
 
 "$MAGPIE" group add role-communicator \
@@ -64,6 +66,10 @@ ROLE_AUTO_MODE_MODELS="${ROLE_AUTO_MODE_MODELS:-deepseek/deepseek-flash,zcode/GL
   "models=$ROLE_SMART_WORKER_MODELS" \
   routing=order stays=session
 
+"$MAGPIE" group add role-critic \
+  "models=$ROLE_CRITIC_MODELS" \
+  routing=order stays=session
+
 "$MAGPIE" group add role-auto-mode \
   "models=$ROLE_AUTO_MODE_MODELS" \
   routing=order stays=off
@@ -71,4 +77,7 @@ ROLE_AUTO_MODE_MODELS="${ROLE_AUTO_MODE_MODELS:-deepseek/deepseek-flash,zcode/GL
 printf '\nCreated/verified role groups:\n'
 "$MAGPIE" groups
 printf '\nDone. Existing Magpie main, tier, and subagent bindings were not changed.\n'
-printf 'Next: %s/bin/claude-orchestra\n' "$ROOT"
+printf 'Next (Skill + MCP):\n'
+printf '  1. Register local MCP server: %s/bin/commlaude-mcp\n' "$ROOT"
+printf '  2. Link portable skill:       %s/skills/commlaude\n' "$ROOT"
+printf 'Or launch via standalone CLI:   %s/bin/claude-orchestra\n' "$ROOT"

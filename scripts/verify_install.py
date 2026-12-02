@@ -15,6 +15,7 @@ AGENTS = {
     "kimi-supervisor": "group/role-supervisor",
     "worker": "group/role-worker-code",
     "smart-worker": "group/role-smart-worker",
+    "critic": "group/role-critic",
 }
 COMMANDS = {
     "commlaude": ("astra-architect", "kimi-supervisor", "worker", "smart-worker"),
@@ -23,8 +24,10 @@ COMMANDS = {
     "kimi": ("kimi-supervisor", "worker", "smart-worker"),
     "worker": ("worker",),
     "smarter": ("smart-worker",),
+    "critic": ("critic",),
 }
 REQUIRED = [
+    ROOT / "skills/commlaude/SKILL.md",
     *(ROOT / ".claude/agents" / f"{name}.md" for name in AGENTS),
     ROOT / ".claude/skills/model-orchestra/SKILL.md",
     ROOT / ".claude/skills/model-orchestra/references/schemas.md",
@@ -34,12 +37,14 @@ REQUIRED = [
     ROOT / ".claude/skills/reviewer-direct/SKILL.md",
     ROOT / ".claude/skills/worker-direct/SKILL.md",
     ROOT / ".claude/skills/smart-worker-direct/SKILL.md",
+    ROOT / ".claude/skills/critic-direct/SKILL.md",
     ROOT / ".claude/commands/commlaude.md",
     ROOT / ".claude/commands/astra.md",
     ROOT / ".claude/commands/reviewer.md",
     ROOT / ".claude/commands/kimi.md",
     ROOT / ".claude/commands/worker.md",
     ROOT / ".claude/commands/smarter.md",
+    ROOT / ".claude/commands/critic.md",
     ROOT / "bin/claude-orchestra",
     ROOT / "bin/commlaude-mcp",
     ROOT / "scripts/mcp_server.py",
@@ -90,12 +95,16 @@ def main() -> int:
             if fields.get("model") != model:
                 errors.append(f"{path.name}: model must be {model}")
             tools = {item.strip() for item in fields.get("tools", "").split(",")}
-            if name in {"astra-architect", "kimi-supervisor"}:
-                forbidden = tools & {"Edit", "Write", "MultiEdit"}
+            if name in {"astra-architect", "kimi-supervisor", "critic"}:
+                forbidden = tools & {"Edit", "Write", "MultiEdit", "NotebookEdit"}
                 if forbidden:
                     errors.append(f"{path.name}: read-only agent has {sorted(forbidden)}")
             if name == "kimi-supervisor" and "Bash" not in tools:
                 errors.append("kimi-supervisor: Bash is required for independent tests")
+            if name == "critic":
+                for required_tool in ("Bash", "WebSearch", "WebFetch"):
+                    if required_tool not in tools:
+                        errors.append(f"critic: {required_tool} is required for verification and prior-art probes")
             if not fields.get("description"):
                 errors.append(f"{path.name}: description is empty")
         except ValueError as error:
@@ -108,6 +117,7 @@ def main() -> int:
         ("reviewer-direct", "reviewer-direct"),
         ("worker-direct", "worker-direct"),
         ("smart-worker-direct", "smart-worker-direct"),
+        ("critic-direct", "critic-direct"),
     ):
         path = ROOT / ".claude/skills" / directory / "SKILL.md"
         if path.is_file():
@@ -217,12 +227,27 @@ def main() -> int:
             if token not in kimi_text:
                 errors.append(f"kimi-supervisor.md: missing contract token {token}")
 
+    critic_agent = ROOT / ".claude/agents/critic.md"
+    if critic_agent.is_file():
+        critic_fields = frontmatter(critic_agent)
+        if critic_fields.get("effort") not in {"low", "medium", "high", "xhigh", "max"}:
+            errors.append("critic.md: frontmatter effort must be one of low|medium|high|xhigh|max")
+        critic_text = critic_agent.read_text(encoding="utf-8")
+        for token in ("MODE: PRE_SCOUT", "MODE: POST_AUDIT", "VERIFIED_DEFECT", "UNVERIFIED_LEAD", "Counterexample Pass"):
+            if token not in critic_text:
+                errors.append(f"critic.md: missing contract token {token}")
+
+    smart_worker_agent = ROOT / ".claude/agents/smart-worker.md"
+    if smart_worker_agent.is_file() and "Verify-or-Rebut" not in smart_worker_agent.read_text(encoding="utf-8"):
+        errors.append("smart-worker.md: missing Verify-or-Rebut revision discipline")
+
     command_skill_sync = (
         ("astra", "astra-council", ("READ-ONLY CONSULTATION", "MODE:")),
         ("commlaude", "model-orchestra", ("MODE: ARCHITECTURE", "MODE: DIAGNOSIS", "likelihood * severity >= 12")),
         ("kimi", "fast-delegate", ("MODE: DIAGNOSIS", "likelihood * severity >= 12")),
         ("reviewer", "reviewer-direct", ("MODE: REVIEW", "likelihood * severity >= 12")),
-        ("smarter", "smart-worker-direct", ("allowed_files",)),
+        ("smarter", "smart-worker-direct", ("allowed_files", "Verify-or-Rebut", "KILL_CANDIDATE")),
+        ("critic", "critic-direct", ("MODE: PRE_SCOUT", "MODE: POST_AUDIT", "UNVERIFIED_LEAD", "VERIFIED_DEFECT", "Verify-or-Rebut", "KILL_CANDIDATE")),
     )
     for cmd_name, skill_dir, tokens in command_skill_sync:
         cmd_path = ROOT / ".claude/commands" / f"{cmd_name}.md"
@@ -236,12 +261,43 @@ def main() -> int:
                 if token not in skill_text:
                     errors.append(f"{skill_path.relative_to(ROOT)}: missing synced contract token {token!r}")
 
-    ag_skill = ROOT / "integrations/antigravity/skills/commlaude/SKILL.md"
-    if ag_skill.is_file():
-        ag_text = ag_skill.read_text(encoding="utf-8")
-        for token in ("ask_astra", "effort", "diagnosis", "critique", "likelihood * severity >= 12"):
-            if token not in ag_text:
-                errors.append(f"{ag_skill.relative_to(ROOT)}: missing contract token {token!r}")
+    portable_skill = ROOT / "skills/commlaude/SKILL.md"
+    if portable_skill.is_file():
+        try:
+            portable_fields = frontmatter(portable_skill)
+            if portable_fields.get("name") != "commlaude":
+                errors.append("skills/commlaude/SKILL.md: name must be commlaude")
+            if not portable_fields.get("description"):
+                errors.append("skills/commlaude/SKILL.md: description is empty")
+        except ValueError as error:
+            errors.append(str(error))
+        portable_text = portable_skill.read_text(encoding="utf-8")
+        for token in (
+            "ask_astra",
+            "run_supervisor",
+            "run_worker",
+            "run_smart_worker",
+            "run_critic",
+            "check_job",
+            "cancel_job",
+            "background",
+            "effort",
+            "diagnosis",
+            "critique",
+            "UNVERIFIED_LEAD",
+            "VERIFIED_DEFECT",
+            "Verify-or-Rebut",
+            "KILL_CANDIDATE",
+            "likelihood * severity >= 12",
+        ):
+            if token not in portable_text:
+                errors.append(f"skills/commlaude/SKILL.md: missing contract token {token!r}")
+
+    legacy_skill = ROOT / "integrations/antigravity/skills/commlaude/SKILL.md"
+    if not legacy_skill.is_file():
+        errors.append("missing compatibility link: integrations/antigravity/skills/commlaude/SKILL.md")
+    elif portable_skill.is_file() and legacy_skill.resolve() != portable_skill.resolve():
+        errors.append("integrations/antigravity/skills/commlaude/SKILL.md must resolve to skills/commlaude/SKILL.md")
 
     if errors:
         print("Configuration verification failed:", file=sys.stderr)
@@ -249,7 +305,9 @@ def main() -> int:
             print(f"- {error}", file=sys.stderr)
         return 1
 
-    print(f"OK: {len(REQUIRED)} required files, agent routing, tool restrictions, and script syntax verified.")
+    print(f"OK: {len(REQUIRED)} required files, portable skill, agent routing, tool restrictions, and script syntax verified.")
+    print(f"Portable skill: {portable_skill}")
+    print(f"MCP server: {ROOT / 'bin/commlaude-mcp'}")
     print(f"Isolated config: {ROOT / '.claude'}")
     print("Live Magpie routing is checked separately by scripts/routing_smoke_test.sh.")
     return 0

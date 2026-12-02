@@ -1,6 +1,6 @@
 # Verification Log
 
-> Entry points were renamed after the initial functional tests: `/council` → `/astra`, `/delegate` → `/kimi`, and `/orchestra` → `/commlaude`. A direct `/worker` path was added at the same time, L4 fast workers were consolidated into `worker` on `group/role-worker-code` (removing `role-worker-long`), a high-reasoning `smart-worker` (`group/role-smart-worker`) with `/smarter` was later added for batch creative and analytical work, and `/reviewer` was added as a standalone read-only single-hop review entry reusing `kimi-supervisor` (`MODE: REVIEW`). Historical headings below refer to the names used during the original tests.
+> `commlaude` ships as a portable Agent Skill (`skills/commlaude/SKILL.md`, with `integrations/antigravity/skills/commlaude` kept as a relative compatibility symlink) driving the local stdio MCP server (`bin/commlaude-mcp`), alongside a standalone CLI option (`bin/claude-orchestra`). Entry points were renamed after the initial functional tests: `/council` → `/astra`, `/delegate` → `/kimi`, and `/orchestra` → `/commlaude`; `/worker`, `/smarter` (`smart-worker` on `group/role-smart-worker`), `/reviewer` (`kimi-supervisor` `MODE: REVIEW`), and `/critic` (`critic` on `group/role-critic`, `smart-worker`'s read-only research critic companion isolated from `astra-architect`) were subsequently added, bringing total Magpie role groups to seven. Historical headings below refer to the names used during the original tests.
 
 ## Static and bootstrap checks
 

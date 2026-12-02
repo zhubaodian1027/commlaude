@@ -19,6 +19,7 @@ backups/
 !.claude/skills/reviewer-direct/
 !.claude/skills/worker-direct/
 !.claude/skills/smart-worker-direct/
+!.claude/skills/critic-direct/
 
 # Python caches
 __pycache__/

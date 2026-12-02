@@ -47,10 +47,11 @@ def _make_fake_launcher(path: Path, *, sleep_sec: float = 0.0, fail: bool = Fals
     path.chmod(0o700)
 
 
-def _rpc_roundtrip(launcher: Path, messages: list[dict]) -> list[dict]:
+def _rpc_roundtrip(launcher: Path, messages: list[dict], *, log_dir: Path | None = None) -> list[dict]:
     env = os.environ.copy()
     env.pop("ORCHESTRA_EFFORT", None)
     env["COMMLAUDE_LAUNCHER"] = str(launcher)
+    env["COMMLAUDE_LOG_DIR"] = str(log_dir or (launcher.parent / "job-logs"))
     payload = "\n".join(json.dumps(m) for m in messages) + "\n"
     proc = subprocess.run(
         [str(MCP_BIN)],
@@ -89,12 +90,30 @@ class McpServerTests(unittest.TestCase):
             self.assertEqual(resps[0]["result"]["protocolVersion"], "2025-03-26")
             self.assertEqual(resps[0]["result"]["serverInfo"]["name"], "commlaude-mcp")
             tool_names = [t["name"] for t in resps[2]["result"]["tools"]]
-            self.assertEqual(tool_names, ["ask_astra", "run_supervisor", "run_worker", "run_smart_worker"])
+            self.assertEqual(
+                tool_names,
+                [
+                    "ask_astra",
+                    "run_supervisor",
+                    "run_worker",
+                    "run_smart_worker",
+                    "run_critic",
+                    "check_job",
+                    "cancel_job",
+                ],
+            )
             astra_tool = next(t for t in resps[2]["result"]["tools"] if t["name"] == "ask_astra")
             astra_props = astra_tool["inputSchema"]["properties"]
             self.assertEqual(astra_props["mode"]["enum"], ["architecture", "diagnosis", "critique"])
             self.assertEqual(astra_props["mode"]["default"], "architecture")
             self.assertEqual(astra_props["effort"]["enum"], ["low", "medium", "high", "xhigh", "max"])
+            self.assertEqual(astra_props["background"]["type"], "boolean")
+            critic_tool = next(t for t in resps[2]["result"]["tools"] if t["name"] == "run_critic")
+            critic_props = critic_tool["inputSchema"]["properties"]
+            self.assertEqual(critic_props["mode"]["enum"], ["post_audit", "pre_scout"])
+            self.assertEqual(critic_props["mode"]["default"], "post_audit")
+            self.assertEqual(critic_props["effort"]["enum"], ["low", "medium", "high", "xhigh", "max"])
+            self.assertEqual(critic_props["background"]["type"], "boolean")
 
     def test_role_routing_permissions_and_resume(self) -> None:
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
@@ -345,6 +364,228 @@ class McpServerTests(unittest.TestCase):
                     "ask_astra", {"prompt": "Design cache", "effort": "medium", "cwd": tmp}
                 )
                 self.assertEqual(env_override["ORCHESTRA_EFFORT"], "medium")
+
+    def test_run_critic_modes_effort_permissions_and_validation(self) -> None:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            temp = Path(tmp)
+            fake = temp / "fake-launcher"
+            workdir = temp / "repo"
+            workdir.mkdir()
+            _make_fake_launcher(fake)
+
+            resps = _rpc_roundtrip(
+                fake,
+                [
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/call",
+                        "params": {"name": "run_critic", "arguments": {"prompt": "Audit claims", "cwd": str(workdir)}},
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "run_critic",
+                            "arguments": {
+                                "prompt": "Expand terms",
+                                "mode": "pre_scout",
+                                "effort": "xhigh",
+                                "cwd": str(workdir),
+                            },
+                        },
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "run_critic",
+                            "arguments": {"prompt": "MODE: PRE_SCOUT\n\nAlready tagged", "cwd": str(workdir)},
+                        },
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 4,
+                        "method": "tools/call",
+                        "params": {"name": "run_critic", "arguments": {"prompt": "Bad mode", "mode": "audit", "cwd": str(workdir)}},
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 5,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "run_critic",
+                            "arguments": {"prompt": "Bad effort", "effort": "ultra", "cwd": str(workdir)},
+                        },
+                    },
+                ],
+            )
+            by_id = {r["id"]: r for r in resps}
+
+            default_critic = _extract_fake_result(by_id[1])
+            self.assertEqual(default_critic["model"], "group/role-critic")
+            self.assertEqual(mcp_server._load_agent_meta("critic").get("effort"), "high")
+            self.assertEqual(default_critic["effort"], "high")
+            self.assertIn("\neffort: high\n", by_id[1]["result"]["content"][0]["text"])
+            self.assertEqual(default_critic["prompt"], "MODE: POST_AUDIT\n\nAudit claims")
+            self.assertIn("--disallowedTools", default_critic["argv"])
+            denied = default_critic["argv"][default_critic["argv"].index("--disallowedTools") + 1]
+            for tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+                self.assertIn(tool, denied)
+            self.assertNotIn("Bash", denied)
+
+            pre_scout = _extract_fake_result(by_id[2])
+            self.assertEqual(pre_scout["prompt"], "MODE: PRE_SCOUT\n\nExpand terms")
+            self.assertEqual(pre_scout["effort"], "xhigh")
+
+            pretagged = _extract_fake_result(by_id[3])
+            self.assertEqual(pretagged["prompt"], "MODE: PRE_SCOUT\n\nAlready tagged")
+
+            self.assertTrue(by_id[4]["result"]["isError"])
+            self.assertIn("Invalid arguments:", by_id[4]["result"]["content"][0]["text"])
+            self.assertIn("mode", by_id[4]["result"]["content"][0]["text"])
+
+            self.assertTrue(by_id[5]["result"]["isError"])
+            self.assertIn("Invalid arguments:", by_id[5]["result"]["content"][0]["text"])
+            self.assertIn("effort", by_id[5]["result"]["content"][0]["text"])
+
+    def test_background_dispatch_check_job_and_persisted_logs(self) -> None:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            temp = Path(tmp)
+            fake = temp / "slow-launcher"
+            log_dir = temp / "logs"
+            workdir = temp / "repo"
+            workdir.mkdir()
+            _make_fake_launcher(fake, sleep_sec=0.35)
+
+            with mock.patch.object(mcp_server, "LAUNCHER", fake), mock.patch.dict(
+                os.environ, {"COMMLAUDE_LOG_DIR": str(log_dir)}, clear=False
+            ):
+                launched = mcp_server.execute_tool(
+                    "run_smart_worker",
+                    {"prompt": "Read paper", "cwd": str(workdir), "background": True},
+                )
+                self.assertFalse(launched["isError"])
+                launch_text = launched["content"][0]["text"]
+                self.assertIn("status: running", launch_text)
+                job_id_line = next(line for line in launch_text.splitlines() if line.startswith("job_id: "))
+                job_id = job_id_line.split(": ", 1)[1].strip()
+
+                # Immediate non-blocking status check sees running job
+                mid = mcp_server.execute_tool("check_job", {"job_id": job_id, "wait_seconds": 0})
+                self.assertFalse(mid["isError"])
+
+                # Bounded wait retrieves completed result and persisted log artifacts
+                done = mcp_server.execute_tool("check_job", {"job_id": job_id, "wait_seconds": 5})
+                self.assertFalse(done["isError"])
+                done_text = done["content"][0]["text"]
+                self.assertIn("status: done", done_text)
+                self.assertIn("session_id: sess-1234", done_text)
+                self.assertIn("group/role-smart-worker", done_text)
+
+                self.assertTrue((log_dir / f"{job_id}.json").is_file())
+                self.assertTrue((log_dir / f"{job_id}.stdout.log").is_file())
+                self.assertTrue((log_dir / f"{job_id}.stderr.log").is_file())
+                self.assertTrue((log_dir / f"{job_id}.result.txt").is_file())
+
+                # Listing recent jobs without job_id includes the finished job
+                listing = mcp_server.execute_tool("check_job", {"limit": 5})
+                self.assertFalse(listing["isError"])
+                self.assertIn(job_id, listing["content"][0]["text"])
+                self.assertIn("| done |", listing["content"][0]["text"])
+
+    def test_cancel_job_timeout_and_external_recovery(self) -> None:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            temp = Path(tmp)
+            sleeper = temp / "sleeper-launcher"
+            log_dir = temp / "logs"
+            workdir = temp / "repo"
+            workdir.mkdir()
+            _make_fake_launcher(sleeper, sleep_sec=30.0)
+
+            with mock.patch.object(mcp_server, "LAUNCHER", sleeper), mock.patch.dict(
+                os.environ, {"COMMLAUDE_LOG_DIR": str(log_dir)}, clear=False
+            ):
+                # 1. Cancel a running background job
+                launched = mcp_server.execute_tool(
+                    "run_worker",
+                    {"prompt": "Long task", "cwd": str(workdir), "background": True},
+                )
+                self.assertFalse(launched["isError"])
+                job_id = next(
+                    line.split(": ", 1)[1].strip()
+                    for line in launched["content"][0]["text"].splitlines()
+                    if line.startswith("job_id: ")
+                )
+                canceled = mcp_server.execute_tool("cancel_job", {"job_id": job_id})
+                self.assertFalse(canceled["isError"])
+                self.assertIn("status: canceled", canceled["content"][0]["text"])
+                checked = mcp_server.execute_tool("check_job", {"job_id": job_id})
+                self.assertIn("status: canceled", checked["content"][0]["text"])
+
+                # 2. Timeout enforcement on _start_job terminates child and persists status=timeout
+                cmd, env, eff_prompt, cwd_p, _, model = mcp_server._build_invocation(
+                    "run_worker", {"prompt": "Slow task", "cwd": str(workdir)}
+                )
+                handle, meta = mcp_server._start_job(
+                    "run_worker", cmd, env, eff_prompt, cwd_p, 1, model, background=True
+                )
+                self.assertTrue(handle.done_event.wait(timeout=6.0))
+                timeout_meta = json.loads((log_dir / f"{meta['job_id']}.json").read_text(encoding="utf-8"))
+                self.assertEqual(timeout_meta["status"], "timeout")
+                self.assertTrue(timeout_meta["is_error"])
+
+                # 3. Cross-process recovery from persisted stdout.log when PID is gone
+                ext_id = "20261201-000000-smart-worker-dead01"
+                ext_stdout = log_dir / f"{ext_id}.stdout.log"
+                ext_stderr = log_dir / f"{ext_id}.stderr.log"
+                ext_result = log_dir / f"{ext_id}.result.txt"
+                ext_stdout.write_text(
+                    json.dumps(
+                        {
+                            "type": "result",
+                            "is_error": False,
+                            "session_id": "sess-recovered",
+                            "duration_ms": 123,
+                            "num_turns": 2,
+                            "result": "Recovered OK",
+                        }
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+                ext_stderr.write_text("", encoding="utf-8")
+                mcp_server._atomic_write_json(
+                    log_dir / f"{ext_id}.json",
+                    {
+                        "job_id": ext_id,
+                        "tool": "run_smart_worker",
+                        "agent": "smart-worker",
+                        "model": "group/role-smart-worker",
+                        "effort": "high",
+                        "cwd": str(workdir),
+                        "pid": 999999,
+                        "pgid": 999999,
+                        "status": "running",
+                        "started_at": "2026-12-01T00:00:00Z",
+                        "stdout_path": str(ext_stdout),
+                        "stderr_path": str(ext_stderr),
+                        "result_path": str(ext_result),
+                    },
+                )
+                recovered = mcp_server.execute_tool("check_job", {"job_id": ext_id})
+                self.assertFalse(recovered["isError"])
+                self.assertIn("status: done", recovered["content"][0]["text"])
+                self.assertIn("sess-recovered", recovered["content"][0]["text"])
+                self.assertIn("Recovered OK", recovered["content"][0]["text"])
+
+                # 4. Validation rejects traversal job_id and out-of-range wait_seconds
+                bad_id = mcp_server.execute_tool("check_job", {"job_id": "../escape"})
+                self.assertTrue(bad_id["isError"])
+                bad_wait = mcp_server.execute_tool("check_job", {"job_id": ext_id, "wait_seconds": 999})
+                self.assertTrue(bad_wait["isError"])
 
 
 if __name__ == "__main__":
