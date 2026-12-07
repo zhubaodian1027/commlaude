@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import ast
+import os
 import re
 import subprocess
 import sys
@@ -47,7 +48,11 @@ REQUIRED = [
     ROOT / ".claude/commands/critic.md",
     ROOT / "bin/claude-orchestra",
     ROOT / "bin/commlaude-mcp",
+    ROOT / "bin/commlaude-wait",
+    ROOT / "bin/orchestra-gc",
     ROOT / "scripts/mcp_server.py",
+    ROOT / "scripts/wait_jobs.py",
+    ROOT / "scripts/gc_runtime.py",
     ROOT / "setup-magpie.sh",
     ROOT / "uninstall.sh",
 ]
@@ -158,6 +163,8 @@ def main() -> int:
     for py_script in (
         ROOT / ".claude/skills/model-orchestra/scripts/audit_run.py",
         ROOT / "scripts/mcp_server.py",
+        ROOT / "scripts/wait_jobs.py",
+        ROOT / "scripts/gc_runtime.py",
     ):
         if py_script.is_file():
             try:
@@ -168,12 +175,16 @@ def main() -> int:
     for script in (
         ROOT / "bin/claude-orchestra",
         ROOT / "bin/commlaude-mcp",
+        ROOT / "bin/commlaude-wait",
         ROOT / "bin/orchestra-audit",
+        ROOT / "bin/orchestra-gc",
         ROOT / "bin/orchestra-verify",
         ROOT / "setup-magpie.sh",
         ROOT / "uninstall.sh",
     ):
         if script.is_file():
+            if not os.access(script, os.X_OK):
+                errors.append(f"{script.relative_to(ROOT)}: missing executable bit")
             result = subprocess.run(
                 ["bash", "-n", str(script)], capture_output=True, text=True, check=False
             )
@@ -280,6 +291,7 @@ def main() -> int:
             "run_critic",
             "check_job",
             "cancel_job",
+            "commlaude-wait",
             "background",
             "effort",
             "diagnosis",

@@ -103,7 +103,7 @@ git clone https://github.com/zhubaodian1027/commlaude.git && cd commlaude
 正常校验输出：
 
 ```text
-OK: 27 required files, portable skill, agent routing, tool restrictions, and script syntax verified.
+OK: 31 required files, portable skill, agent routing, tool restrictions, and script syntax verified.
 Portable skill: <repo>/skills/commlaude/SKILL.md
 MCP server: <repo>/bin/commlaude-mcp
 Isolated config: <repo>/.claude
@@ -180,9 +180,9 @@ ROLE_AUTO_MODE_MODELS="<primary>,<fallback>" \
 | `run_worker` | `worker`（`group/role-worker-code`） | 支持 `mode="execution"` 或严格只读 `mode="scout"`，可选 `worktree: true`、`background: true` |
 | `run_smart_worker` | `smart-worker`（`group/role-smart-worker`，`effort=high`） | 批量论文精读、文献综述与深度写作，可选 `worktree: true`、`background: true` |
 | `run_critic` | `critic`（`group/role-critic`，默认 `effort=high`） | 只读 + 联网 + 只读/临时 `Bash`（禁用 `Edit/Write/MultiEdit/NotebookEdit`）；支持 `mode="post_audit" \| "pre_scout"`、`effort="low" \| "medium" \| "high" \| "xhigh" \| "max"` 与 `background: true` |
-| `check_job` / `cancel_job` | 本地任务注册表（`logs/jobs/`） | 查询任意同步/后台任务的实时状态、日志尾行、`session_id` 与最终结果（支持 `wait_seconds` `0..120` 安全长轮询，省略 `job_id` 列出最近任务，规避 180 秒客户端超时）；`cancel_job` 终止整组运行中进程 |
+| `check_job` / `cancel_job` / `bin/commlaude-wait` | 本地任务注册表（`logs/jobs/`） | `bin/commlaude-wait` 将 1 个或多个后台 `job_id`（`--all`/`--any`）桥接为宿主后台命令，跑完自动唤醒主对话（零轮询、零额外 LLM 消耗）；`check_job` 随时查询状态/日志尾行与结果（支持 `wait_seconds` `0..120`）；`cancel_job` 终止整组运行中进程 |
 
-可选 MCP 环境变量：`COMMLAUDE_MCP_TIMEOUT`（默认 `600` 秒）、`COMMLAUDE_MCP_PERMISSION_MODE`（默认 `auto`，仅用于可写 Worker）、`COMMLAUDE_LOG_DIR`（默认 `<repo>/logs/jobs`）。
+可选 MCP 环境变量：`COMMLAUDE_MCP_TIMEOUT`（默认 `600` 秒）、`COMMLAUDE_MCP_PERMISSION_MODE`（默认 `auto`，仅用于可写 Worker）、`COMMLAUDE_LOG_DIR`（默认 `<repo>/logs/jobs`）。可定期运行 `./bin/orchestra-gc --dry-run` 清理过期任务日志与隔离 `.claude/projects/` 会话历史（默认 `--days 7 --keep-jobs 30`，自动保留运行中任务与 `memory/`）。
 
 ### 七档位按需编排协议
 

@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -15,7 +17,12 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
 
 ROOT = Path(__file__).resolve().parent.parent
 LAUNCHER = Path(os.environ.get("COMMLAUDE_LAUNCHER", str(ROOT / "bin/claude-orchestra")))
@@ -51,13 +58,55 @@ _ACTIVE_JOBS: dict[str, _JobHandle] = {}
 
 def _log_dir() -> Path:
     raw = os.environ.get("COMMLAUDE_LOG_DIR", "").strip()
-    path = Path(raw).expanduser() if raw else (ROOT / "logs/jobs")
+    path = (Path(raw).expanduser() if raw else (ROOT / "logs/jobs")).resolve()
     path.mkdir(parents=True, exist_ok=True)
     try:
         os.chmod(path, 0o700)
     except OSError:
         pass
     return path
+
+
+def _resolve_artifact_path(meta_path: Path, raw: Any) -> Path:
+    text = str(raw or "").strip()
+    if not text:
+        return Path("")
+    candidate = Path(text)
+    if candidate.is_absolute():
+        return candidate
+    in_meta_dir = meta_path.parent / candidate.name
+    if in_meta_dir.exists() or not candidate.exists():
+        return in_meta_dir
+    return candidate.resolve()
+
+
+@contextlib.contextmanager
+def _job_registry_lock(log_dir: Path) -> Iterator[None]:
+    if fcntl is None:
+        yield
+        return
+    lock_path = log_dir / ".jobs.lock"
+    fh = None
+    try:
+        fh = lock_path.open("a+", encoding="utf-8")
+        try:
+            os.chmod(lock_path, 0o600)
+        except OSError:
+            pass
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+    except OSError:
+        if fh is not None:
+            fh.close()
+            fh = None
+    try:
+        yield
+    finally:
+        if fh is not None:
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+            fh.close()
 
 
 def _utc_now() -> str:
@@ -73,9 +122,8 @@ def _parse_utc(ts: str | None) -> float | None:
         return None
 
 
-def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
+def _atomic_write_text(path: Path, payload: str) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    payload = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
     try:
         tmp.write_text(payload, encoding="utf-8")
         try:
@@ -91,6 +139,11 @@ def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
                 pass
 
 
+def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
+    payload = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    _atomic_write_text(path, payload)
+
+
 def _read_text_safe(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8", errors="replace")
@@ -101,7 +154,18 @@ def _read_text_safe(path: Path) -> str:
 def _read_tail(path: Path, max_chars: int) -> str:
     if max_chars <= 0:
         return ""
-    text = _read_text_safe(path).strip()
+    try:
+        with path.open("rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            if size <= 0:
+                return ""
+            chunk_bytes = min(size, max(max_chars * 4 + 4096, 8192))
+            fh.seek(size - chunk_bytes)
+            raw = fh.read(chunk_bytes)
+    except OSError:
+        return ""
+    text = raw.decode("utf-8", errors="replace").strip()
     if len(text) <= max_chars:
         return text
     return text[-max_chars:]
@@ -128,15 +192,90 @@ def _pid_alive(pid: int | None) -> bool:
     return True
 
 
-def _terminate_process_group(pid: int, pgid: int | None = None, proc: subprocess.Popen[bytes] | None = None) -> None:
+def _pgid_alive(pgid: int | None) -> bool:
+    if not isinstance(pgid, int) or pgid <= 0:
+        return False
+    if not hasattr(os, "killpg"):
+        return _pid_alive(pgid)
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _process_identity(pid: int | None) -> str | None:
+    """Return a start-time-bound identity token for `pid`, or None if unavailable."""
+    if not isinstance(pid, int) or pid <= 0:
+        return None
+    proc_stat = Path(f"/proc/{pid}/stat")
+    if proc_stat.is_file():
+        try:
+            raw = proc_stat.read_text(encoding="utf-8", errors="replace")
+            rparen = raw.rfind(")")
+            if rparen != -1:
+                fields = raw[rparen + 2 :].split()
+                if len(fields) > 19:
+                    return f"proc:{fields[2]}:{fields[19]}"
+        except OSError:
+            return None
+    try:
+        res = subprocess.run(
+            ["ps", "-o", "pgid=,lstart=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0:
+        return None
+    normalized = " ".join(res.stdout.strip().split())
+    return f"ps:{normalized}" if normalized else None
+
+
+def _pid_matches(
+    pid: int | None,
+    expected_identity: Any,
+    *,
+    require_identity: bool = False,
+) -> bool:
+    if not _pid_alive(pid):
+        return False
+    expected = str(expected_identity or "").strip()
+    if not expected:
+        return not require_identity
+    actual = _process_identity(pid)
+    if actual is None:
+        if require_identity:
+            return False
+        # Re-check liveness: if still alive and `ps` failed (e.g. sandboxed), keep conservative.
+        return _pid_alive(pid)
+    return actual == expected
+
+
+def _terminate_process_group(
+    pid: int,
+    pgid: int | None = None,
+    proc: subprocess.Popen[bytes] | None = None,
+) -> tuple[bool, str | None]:
     target_pgid = pgid if isinstance(pgid, int) and pgid > 0 else pid
 
-    def _signal_group(sig: int) -> None:
+    def _signal_group(sig: int) -> str | None:
         if hasattr(os, "killpg"):
             try:
                 os.killpg(target_pgid, sig)
-                return
-            except (ProcessLookupError, PermissionError, OSError):
+                return None
+            except ProcessLookupError:
+                return None
+            except PermissionError as exc:
+                return f"Permission denied signaling process group {target_pgid}: {exc}"
+            except OSError:
                 pass
         if proc is not None:
             try:
@@ -144,30 +283,58 @@ def _terminate_process_group(pid: int, pgid: int | None = None, proc: subprocess
                     proc.kill()
                 else:
                     proc.terminate()
-                return
+                return None
+            except ProcessLookupError:
+                return None
+            except PermissionError as exc:
+                return f"Permission denied signaling process {pid}: {exc}"
             except OSError:
                 pass
         try:
             os.kill(pid, sig)
-        except OSError:
-            pass
+            return None
+        except ProcessLookupError:
+            return None
+        except PermissionError as exc:
+            return f"Permission denied signaling process {pid}: {exc}"
+        except OSError as exc:
+            return str(exc)
 
-    _signal_group(signal.SIGTERM)
+    def _group_drained() -> bool:
+        if proc is not None and proc.poll() is None:
+            return False
+        if hasattr(os, "killpg"):
+            return not _pgid_alive(target_pgid)
+        return not _pid_alive(pid)
+
+    err = _signal_group(signal.SIGTERM)
+    if err is not None:
+        return False, err
+
     deadline = time.monotonic() + 2.0
     while time.monotonic() < deadline:
-        if proc is not None:
-            if proc.poll() is not None:
-                return
-        elif not _pid_alive(pid):
-            return
+        if _group_drained():
+            return True, None
         time.sleep(0.05)
 
-    _signal_group(signal.SIGKILL)
+    err = _signal_group(signal.SIGKILL)
+    if err is not None:
+        return False, err
+
+    kill_deadline = time.monotonic() + 2.0
     if proc is not None:
         try:
             proc.wait(timeout=2.0)
         except subprocess.TimeoutExpired:
             pass
+    while time.monotonic() < kill_deadline:
+        if _group_drained():
+            return True, None
+        time.sleep(0.05)
+
+    if _group_drained():
+        return True, None
+    return False, f"Process group {target_pgid} did not terminate after SIGKILL."
 
 
 def _load_agent_meta(agent: str) -> dict[str, str]:
@@ -197,8 +364,9 @@ def _common_props(*, writable: bool = False) -> dict[str, Any]:
             "type": "boolean",
             "default": False,
             "description": (
-                "If true, launch asynchronously and return immediately with job_id, pid, and log paths "
-                "(avoids ~180s MCP client timeouts on long runs). Poll with check_job or stop with cancel_job."
+                "If true, launch asynchronously and return immediately with job_id, pid, wait_cmd, and log paths "
+                "(avoids ~180s MCP client timeouts and lets hosts wait via bin/commlaude-wait without LLM polling). "
+                "Inspect with check_job or stop with cancel_job."
             ),
         },
     }
@@ -689,6 +857,9 @@ def _start_job(
             pgid = os.getpgid(proc.pid)
         except OSError:
             pgid = proc.pid
+    proc_identity = _process_identity(proc.pid) or ""
+    owner_pid = os.getpid()
+    owner_identity = _process_identity(owner_pid) or ""
 
     meta: dict[str, Any] = {
         "job_id": job_id,
@@ -702,6 +873,9 @@ def _start_job(
         "background": background,
         "pid": proc.pid,
         "pgid": pgid,
+        "proc_identity": proc_identity,
+        "owner_pid": owner_pid,
+        "owner_identity": owner_identity,
         "status": "running",
         "started_at": started_at,
         "finished_at": None,
@@ -717,7 +891,11 @@ def _start_job(
         "stderr_path": str(stderr_path),
         "result_path": str(result_path),
     }
-    _atomic_write_json(meta_path, meta)
+    try:
+        _atomic_write_json(meta_path, meta)
+    except Exception:
+        _terminate_process_group(proc.pid, pgid=pgid, proc=proc)
+        raise
 
     handle = _JobHandle(job_id, proc, meta_path)
     with _JOBS_LOCK:
@@ -751,24 +929,20 @@ def _start_job(
         )
 
         result_text = mcp_res["content"][0]["text"]
-        try:
-            result_path.write_text(result_text, encoding="utf-8")
-            try:
-                os.chmod(result_path, 0o600)
-            except OSError:
-                pass
-        except OSError:
-            pass
-
         final_meta = dict(meta)
         final_meta.update(updates)
         final_meta["status"] = status
         final_meta["finished_at"] = _utc_now()
         final_meta["elapsed_s"] = elapsed_s
-        try:
-            _atomic_write_json(meta_path, final_meta)
-        except OSError:
-            pass
+        with _job_registry_lock(log_dir):
+            try:
+                _atomic_write_text(result_path, result_text)
+            except OSError:
+                pass
+            try:
+                _atomic_write_json(meta_path, final_meta)
+            except OSError:
+                pass
 
         handle.result = mcp_res
         handle.done_event.set()
@@ -793,7 +967,12 @@ def _load_job_meta(job_id: str) -> tuple[Path, dict[str, Any]] | None:
     return None
 
 
-def _reconcile_external_job(meta_path: Path, meta: dict[str, Any]) -> dict[str, Any]:
+def _reconcile_external_job(
+    meta_path: Path,
+    meta: dict[str, Any],
+    *,
+    persist: bool = True,
+) -> dict[str, Any]:
     """Reconcile a persisted 'running' job whose owning server process exited."""
     if meta.get("status") != "running":
         return meta
@@ -801,40 +980,34 @@ def _reconcile_external_job(meta_path: Path, meta: dict[str, Any]) -> dict[str, 
     with _JOBS_LOCK:
         if job_id in _ACTIVE_JOBS:
             return meta
-    pid = meta.get("pid")
-    if _pid_alive(pid):
-        return meta
 
-    stdout_path = Path(str(meta.get("stdout_path") or ""))
-    stderr_path = Path(str(meta.get("stderr_path") or ""))
-    result_path = Path(str(meta.get("result_path") or ""))
-    stdout_text = _read_text_safe(stdout_path)
-    stderr_text = _read_text_safe(stderr_path)
-    started_ts = _parse_utc(meta.get("started_at"))
-    elapsed_s = round(max(0.0, time.time() - started_ts), 2) if started_ts else meta.get("elapsed_s", 0.0)
+    def _compute(current: dict[str, Any]) -> tuple[dict[str, Any], str]:
+        stdout_path = _resolve_artifact_path(meta_path, current.get("stdout_path"))
+        stderr_path = _resolve_artifact_path(meta_path, current.get("stderr_path"))
+        stdout_text = _read_text_safe(stdout_path)
+        stderr_text = _read_text_safe(stderr_path)
+        started_ts = _parse_utc(current.get("started_at"))
+        elapsed_s = round(max(0.0, time.time() - started_ts), 2) if started_ts else current.get("elapsed_s", 0.0)
 
-    updated = dict(meta)
-    updated["finished_at"] = _utc_now()
-    updated["elapsed_s"] = elapsed_s
+        updated = dict(current)
+        updated["finished_at"] = _utc_now()
+        updated["elapsed_s"] = elapsed_s
 
-    payload = _parse_claude_json(stdout_text)
-    if payload is not None:
-        status, updates, mcp_res = _format_completed_result(
-            job_id=job_id,
-            agent=str(meta.get("agent") or "agent"),
-            model=str(meta.get("model") or ""),
-            effort=str(meta.get("effort") or "") or None,
-            returncode=0 if not payload.get("is_error") else 1,
-            stdout_text=stdout_text,
-            stderr_text=stderr_text,
-        )
-        updated.update(updates)
-        updated["status"] = status
-        try:
-            result_path.write_text(mcp_res["content"][0]["text"], encoding="utf-8")
-        except OSError:
-            pass
-    else:
+        payload = _parse_claude_json(stdout_text)
+        if payload is not None:
+            status, updates, mcp_res = _format_completed_result(
+                job_id=job_id,
+                agent=str(current.get("agent") or "agent"),
+                model=str(current.get("model") or ""),
+                effort=str(current.get("effort") or "") or None,
+                returncode=0 if not payload.get("is_error") else 1,
+                stdout_text=stdout_text,
+                stderr_text=stderr_text,
+            )
+            updated.update(updates)
+            updated["status"] = status
+            return updated, mcp_res["content"][0]["text"]
+
         tail = (stderr_text or stdout_text).strip()[-2000:]
         summary = tail.splitlines()[-1][:240] if tail else "process exited without final result"
         updated["status"] = "lost"
@@ -842,20 +1015,41 @@ def _reconcile_external_job(meta_path: Path, meta: dict[str, Any]) -> dict[str, 
         updated["error_summary"] = summary
         lost_text = (
             f"[commlaude-mcp]\njob_id: {job_id}\nstatus: lost\n"
-            f"agent: {meta.get('agent', '')}\nmodel: {meta.get('model', '')}\n---\n"
-            f"Process {pid} is no longer running and produced no final JSON result."
+            f"agent: {current.get('agent', '')}\nmodel: {current.get('model', '')}\n---\n"
+            f"Process {current.get('pid')} is no longer running and produced no final JSON result."
             + (f"\n\nLast output:\n{tail}" if tail else "")
         )
+        return updated, lost_text
+
+    if not persist:
+        if _pid_matches(meta.get("pid"), meta.get("proc_identity")):
+            return meta
+        updated, _ = _compute(meta)
+        return updated
+
+    with _job_registry_lock(meta_path.parent):
         try:
-            result_path.write_text(lost_text, encoding="utf-8")
+            fresh = json.loads(meta_path.read_text(encoding="utf-8"))
+            if isinstance(fresh, dict):
+                meta = fresh
+        except (OSError, json.JSONDecodeError):
+            pass
+        if meta.get("status") != "running":
+            return meta
+        if _pid_matches(meta.get("pid"), meta.get("proc_identity")):
+            return meta
+
+        updated, result_text = _compute(meta)
+        result_path = _resolve_artifact_path(meta_path, updated.get("result_path"))
+        try:
+            _atomic_write_text(result_path, result_text)
         except OSError:
             pass
-
-    try:
-        _atomic_write_json(meta_path, updated)
-    except OSError:
-        pass
-    return updated
+        try:
+            _atomic_write_json(meta_path, updated)
+        except OSError:
+            pass
+        return updated
 
 
 def _execute_check_job(args: dict[str, Any]) -> dict[str, Any]:
@@ -937,7 +1131,7 @@ def _execute_check_job(args: dict[str, Any]) -> dict[str, Any]:
                 if reloaded is None:
                     break
                 meta_path, meta = reloaded
-                if meta.get("status") != "running" or not _pid_alive(meta.get("pid")):
+                if meta.get("status") != "running" or not _pid_matches(meta.get("pid"), meta.get("proc_identity")):
                     break
                 time.sleep(0.25)
         reloaded = _load_job_meta(job_id)
@@ -946,9 +1140,9 @@ def _execute_check_job(args: dict[str, Any]) -> dict[str, Any]:
 
     meta = _reconcile_external_job(meta_path, meta)
     status = str(meta.get("status") or "unknown")
-    stdout_path = Path(str(meta.get("stdout_path") or ""))
-    stderr_path = Path(str(meta.get("stderr_path") or ""))
-    result_path = Path(str(meta.get("result_path") or ""))
+    stdout_path = _resolve_artifact_path(meta_path, meta.get("stdout_path"))
+    stderr_path = _resolve_artifact_path(meta_path, meta.get("stderr_path"))
+    result_path = _resolve_artifact_path(meta_path, meta.get("result_path"))
 
     if status == "running":
         started_ts = _parse_utc(meta.get("started_at"))
@@ -1011,10 +1205,16 @@ def _execute_cancel_job(args: dict[str, Any]) -> dict[str, Any]:
 
     if handle is not None:
         handle.canceled.set()
-        _terminate_process_group(handle.proc.pid, pgid=meta.get("pgid"), proc=handle.proc)
+        terminated, term_err = _terminate_process_group(handle.proc.pid, pgid=meta.get("pgid"), proc=handle.proc)
         handle.done_event.wait(timeout=5.0)
         reloaded = _load_job_meta(job_id)
         final_meta = reloaded[1] if reloaded else meta
+        if not terminated and term_err:
+            text = (
+                f"[commlaude-mcp]\njob_id: {job_id}\nstatus: {final_meta.get('status', 'running')}\n"
+                f"pid: {final_meta.get('pid', '')}\nmeta_path: {meta_path}\n---\nFailed to cancel job: {term_err}"
+            )
+            return {"content": [{"type": "text", "text": text}], "isError": True}
         text = (
             f"[commlaude-mcp]\njob_id: {job_id}\nstatus: {final_meta.get('status', 'canceled')}\n"
             f"pid: {final_meta.get('pid', '')}\nmeta_path: {meta_path}\n---\nJob canceled."
@@ -1030,27 +1230,53 @@ def _execute_cancel_job(args: dict[str, Any]) -> dict[str, Any]:
         return {"content": [{"type": "text", "text": text}], "isError": False}
 
     pid = meta.get("pid")
-    if isinstance(pid, int) and pid > 0:
-        _terminate_process_group(pid, pgid=meta.get("pgid"))
-    started_ts = _parse_utc(meta.get("started_at"))
-    elapsed_s = round(max(0.0, time.time() - started_ts), 2) if started_ts else meta.get("elapsed_s", 0.0)
-    updated = dict(meta)
-    updated["status"] = "canceled"
-    updated["is_error"] = True
-    updated["error_summary"] = "canceled"
-    updated["finished_at"] = _utc_now()
-    updated["elapsed_s"] = elapsed_s
-    _atomic_write_json(meta_path, updated)
-    result_path = Path(str(updated.get("result_path") or ""))
-    cancel_text = (
-        f"[commlaude-mcp]\njob_id: {job_id}\nstatus: canceled\n"
-        f"agent: {updated.get('agent', '')}\nmodel: {updated.get('model', '')}\n---\n"
-        f"{updated.get('agent', 'job')} job {job_id} was canceled."
-    )
-    try:
-        result_path.write_text(cancel_text, encoding="utf-8")
-    except OSError:
-        pass
+    if not _pid_matches(pid, meta.get("proc_identity"), require_identity=True):
+        text = (
+            f"[commlaude-mcp]\njob_id: {job_id}\nstatus: {meta.get('status')}\n"
+            f"pid: {pid}\nmeta_path: {meta_path}\n---\n"
+            "Refused external cancellation: process start identity could not be verified "
+            "(legacy job record without proc_identity or PID may have been reused)."
+        )
+        return {"content": [{"type": "text", "text": text}], "isError": True}
+
+    terminated, term_err = _terminate_process_group(int(pid), pgid=meta.get("pgid"))
+    if not terminated:
+        text = (
+            f"[commlaude-mcp]\njob_id: {job_id}\nstatus: running\n"
+            f"pid: {pid}\nmeta_path: {meta_path}\n---\n"
+            f"Failed to terminate job process group: {term_err or 'process still alive'}"
+        )
+        return {"content": [{"type": "text", "text": text}], "isError": True}
+
+    with _job_registry_lock(meta_path.parent):
+        reloaded = _load_job_meta(job_id)
+        if reloaded is not None:
+            meta_path, meta = reloaded
+        if meta.get("status") != "running":
+            text = (
+                f"[commlaude-mcp]\njob_id: {job_id}\nstatus: {meta.get('status')}\n"
+                f"meta_path: {meta_path}\n---\nJob already finished with status `{meta.get('status')}`."
+            )
+            return {"content": [{"type": "text", "text": text}], "isError": False}
+        started_ts = _parse_utc(meta.get("started_at"))
+        elapsed_s = round(max(0.0, time.time() - started_ts), 2) if started_ts else meta.get("elapsed_s", 0.0)
+        updated = dict(meta)
+        updated["status"] = "canceled"
+        updated["is_error"] = True
+        updated["error_summary"] = "canceled"
+        updated["finished_at"] = _utc_now()
+        updated["elapsed_s"] = elapsed_s
+        result_path = _resolve_artifact_path(meta_path, updated.get("result_path"))
+        cancel_text = (
+            f"[commlaude-mcp]\njob_id: {job_id}\nstatus: canceled\n"
+            f"agent: {updated.get('agent', '')}\nmodel: {updated.get('model', '')}\n---\n"
+            f"{updated.get('agent', 'job')} job {job_id} was canceled."
+        )
+        try:
+            _atomic_write_text(result_path, cancel_text)
+        except OSError:
+            pass
+        _atomic_write_json(meta_path, updated)
     return {"content": [{"type": "text", "text": cancel_text}], "isError": False}
 
 
@@ -1085,6 +1311,9 @@ def execute_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
         }
 
     if background:
+        wait_bin = shlex.quote(str(ROOT / "bin/commlaude-wait"))
+        actual_log_dir = handle.meta_path.parent.resolve()
+        wait_cmd = f"{wait_bin} --log-dir {shlex.quote(str(actual_log_dir))} {meta['job_id']}"
         header = [
             f"status: running",
             f"job_id: {meta['job_id']}",
@@ -1094,11 +1323,15 @@ def execute_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
             f"cwd: {meta['cwd']}",
             f"timeout_seconds: {meta['timeout_seconds']}",
             f"meta_path: {handle.meta_path}",
+            f"wait_cmd: {wait_cmd}",
         ]
         if meta.get("effort"):
             header.insert(5, f"effort: {meta['effort']}")
         body = (
-            f'Job launched in background. Poll with check_job(job_id="{meta["job_id"]}", wait_seconds=60) '
+            f'Job launched in background. On hosts with background-command wakeup (e.g. Antigravity), '
+            f'run `{wait_cmd}` in the background and end your turn to wake on completion '
+            f'(pass multiple job_ids with `--all` for parallel waves); otherwise poll with '
+            f'check_job(job_id="{meta["job_id"]}", wait_seconds=60) '
             f'or cancel with cancel_job(job_id="{meta["job_id"]}").'
         )
         return {"content": [{"type": "text", "text": "[commlaude-mcp]\n" + "\n".join(header) + f"\n---\n{body}"}], "isError": False}
@@ -1198,6 +1431,8 @@ def serve(stdin: Any = None, stdout: Any = None) -> int:
             break
 
         if req.get("method") == "tools/call" and req.get("id") is not None:
+            threads = [t for t in threads if t.is_alive()]
+
             def _run(message: dict[str, Any] = req, mode: str = framing) -> None:
                 resp = _handle_request(message)
                 if resp is not None:

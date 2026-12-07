@@ -103,7 +103,7 @@ git clone https://github.com/zhubaodian1027/commlaude.git && cd commlaude
 Expected verification output:
 
 ```text
-OK: 27 required files, portable skill, agent routing, tool restrictions, and script syntax verified.
+OK: 31 required files, portable skill, agent routing, tool restrictions, and script syntax verified.
 Portable skill: <repo>/skills/commlaude/SKILL.md
 MCP server: <repo>/bin/commlaude-mcp
 Isolated config: <repo>/.claude
@@ -180,9 +180,9 @@ All five specialist tools run concurrently (supporting parallel waves), accept `
 | `run_worker` | `worker` (`group/role-worker-code`) | `mode="execution"` or read-only `mode="scout"`; optional `worktree: true`, `background: true` |
 | `run_smart_worker` | `smart-worker` (`group/role-smart-worker`, `effort=high`) | Deep reading, synthesis & writing; optional `worktree: true`, `background: true` |
 | `run_critic` | `critic` (`group/role-critic`, default `effort=high`) | Read-only + Web + read-only/ephemeral `Bash` (`Edit/Write/MultiEdit/NotebookEdit` disallowed); supports `mode="post_audit" \| "pre_scout"`, `effort="low" \| "medium" \| "high" \| "xhigh" \| "max"`, and `background: true` |
-| `check_job` / `cancel_job` | Local MCP job registry (`logs/jobs/`) | Poll/inspect any sync or background job (`wait_seconds` `0..120`, or omit `job_id` to list recent jobs) without hitting ~180s MCP client timeouts; `cancel_job` terminates a running job's process group |
+| `check_job` / `cancel_job` / `bin/commlaude-wait` | Local MCP job registry (`logs/jobs/`) | `bin/commlaude-wait` blocks on 1+ background `job_id`s (`--all`/`--any`) as a host background command so Antigravity wakes the main chat on completion with zero LLM polling; `check_job` inspects/polls any job (`wait_seconds` `0..120`, or omit `job_id` to list recent jobs); `cancel_job` terminates a running job's process group |
 
-Optional MCP env vars: `COMMLAUDE_MCP_TIMEOUT` (default `600`), `COMMLAUDE_MCP_PERMISSION_MODE` (default `auto`, writable workers only), `COMMLAUDE_LOG_DIR` (default `<repo>/logs/jobs`).
+Optional MCP env vars: `COMMLAUDE_MCP_TIMEOUT` (default `600`), `COMMLAUDE_MCP_PERMISSION_MODE` (default `auto`, writable workers only), `COMMLAUDE_LOG_DIR` (default `<repo>/logs/jobs`). Periodically prune old job logs and isolated `.claude/projects/` session histories with `./bin/orchestra-gc --dry-run` (default `--days 7 --keep-jobs 30`, preserving active jobs and `memory/`).
 
 ### Seven Orchestration Workflows (Pick the Lightest Fit)
 

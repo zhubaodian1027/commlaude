@@ -470,6 +470,8 @@ class McpServerTests(unittest.TestCase):
                 self.assertFalse(launched["isError"])
                 launch_text = launched["content"][0]["text"]
                 self.assertIn("status: running", launch_text)
+                self.assertIn("wait_cmd:", launch_text)
+                self.assertIn("bin/commlaude-wait", launch_text)
                 job_id_line = next(line for line in launch_text.splitlines() if line.startswith("job_id: "))
                 job_id = job_id_line.split(": ", 1)[1].strip()
 
@@ -586,6 +588,36 @@ class McpServerTests(unittest.TestCase):
                 self.assertTrue(bad_id["isError"])
                 bad_wait = mcp_server.execute_tool("check_job", {"job_id": ext_id, "wait_seconds": 999})
                 self.assertTrue(bad_wait["isError"])
+
+                # 5. External cancel refuses legacy running record without proc_identity (PID-reuse guard)
+                legacy_id = "20261207-000000-worker-legacy1"
+                mcp_server._atomic_write_json(
+                    log_dir / f"{legacy_id}.json",
+                    {
+                        "job_id": legacy_id,
+                        "tool": "run_worker",
+                        "agent": "worker",
+                        "model": "group/role-worker-code",
+                        "cwd": str(workdir),
+                        "pid": os.getpid(),
+                        "pgid": os.getpid(),
+                        "status": "running",
+                        "started_at": "2026-12-07T00:00:00Z",
+                        "stdout_path": str(log_dir / f"{legacy_id}.stdout.log"),
+                        "stderr_path": str(log_dir / f"{legacy_id}.stderr.log"),
+                        "result_path": str(log_dir / f"{legacy_id}.result.txt"),
+                    },
+                )
+                refused = mcp_server.execute_tool("cancel_job", {"job_id": legacy_id})
+                self.assertTrue(refused["isError"])
+                self.assertIn("Refused external cancellation", refused["content"][0]["text"])
+
+                # 6. Bounded _read_tail handles large logs without loading full content
+                big_log = temp / "big.stderr.log"
+                big_log.write_text(("A" * 200_000) + "TAIL_MARKER\n", encoding="utf-8")
+                tail = mcp_server._read_tail(big_log, 32)
+                self.assertTrue(tail.endswith("TAIL_MARKER"))
+                self.assertLessEqual(len(tail), 32)
 
 
 if __name__ == "__main__":

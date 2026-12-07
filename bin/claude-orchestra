@@ -88,6 +88,26 @@ if [[ ! -f "$CLAUDE_CONFIG_DIR/settings.json" ]]; then
     "ANTHROPIC_SMALL_FAST_MODEL": "group/role-auto-mode",
     "ANTHROPIC_DEFAULT_HAIKU_MODEL": "group/role-auto-mode",
     "CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES": "1"
+  },
+  "permissions": {
+    "allow": [
+      "Read",
+      "Glob",
+      "Grep",
+      "WebSearch",
+      "WebFetch",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(ls:*)",
+      "Bash(wc:*)",
+      "Bash(head:*)",
+      "Bash(tail:*)",
+      "Bash(rg:*)",
+      "Bash(shasum:*)"
+    ]
   }
 }
 JSON
