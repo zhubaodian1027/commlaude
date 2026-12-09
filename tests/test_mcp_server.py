@@ -47,10 +47,55 @@ def _make_fake_launcher(path: Path, *, sleep_sec: float = 0.0, fail: bool = Fals
     path.chmod(0o700)
 
 
-def _rpc_roundtrip(launcher: Path, messages: list[dict], *, log_dir: Path | None = None) -> list[dict]:
+def _make_fake_codex_launcher(path: Path, *, sleep_sec: float = 0.0, fail: bool = False) -> None:
+    path.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys, time\n"
+        f"if {sleep_sec!r} > 0:\n"
+        f"    time.sleep({sleep_sec!r})\n"
+        "prompt = sys.stdin.read()\n"
+        "print(json.dumps({'type': 'thread.started', 'thread_id': 'codex-thread-5678'}))\n"
+        "print(json.dumps({'type': 'turn.started'}))\n"
+        f"if {fail!r}:\n"
+        "    print(json.dumps({'type': 'turn.failed', 'error': {'message': 'simulated codex error'}}))\n"
+        "    sys.exit(1)\n"
+        "payload = json.dumps({\n"
+        "    'argv': sys.argv[1:],\n"
+        "    'model': os.environ.get('ORCHESTRA_MAIN_MODEL'),\n"
+        "    'effort': os.environ.get('ORCHESTRA_EFFORT'),\n"
+        "    'harness': os.environ.get('COMMLAUDE_ACTIVE_HARNESS'),\n"
+        "    'cwd': os.getcwd(),\n"
+        "    'prompt': prompt,\n"
+        "})\n"
+        "print(json.dumps({'type': 'item.completed', 'item': {'id': 'item_1', 'type': 'agent_message', 'text': payload}}))\n"
+        "print(json.dumps({'type': 'turn.completed', 'usage': {'input_tokens': 4200, 'cached_input_tokens': 1024, 'output_tokens': 88, 'reasoning_output_tokens': 40}}))\n",
+        encoding="utf-8",
+    )
+    path.chmod(0o700)
+
+
+def _rpc_roundtrip(
+    launcher: Path,
+    messages: list[dict],
+    *,
+    log_dir: Path | None = None,
+    codex_launcher: Path | None = None,
+    extra_env: dict[str, str] | None = None,
+) -> list[dict]:
     env = os.environ.copy()
     env.pop("ORCHESTRA_EFFORT", None)
+    env.pop("COMMLAUDE_HARNESS", None)
+    for key in list(env):
+        if key.startswith("COMMLAUDE_HARNESS_"):
+            env.pop(key, None)
     env["COMMLAUDE_LAUNCHER"] = str(launcher)
+    if codex_launcher is not None:
+        env["COMMLAUDE_CODEX_LAUNCHER"] = str(codex_launcher)
+    else:
+        # Preserve legacy Claude-only fake-launcher tests when codex_launcher is omitted.
+        env["COMMLAUDE_HARNESS"] = "claude"
+    if extra_env:
+        env.update(extra_env)
     env["COMMLAUDE_LOG_DIR"] = str(log_dir or (launcher.parent / "job-logs"))
     payload = "\n".join(json.dumps(m) for m in messages) + "\n"
     proc = subprocess.run(
@@ -460,8 +505,10 @@ class McpServerTests(unittest.TestCase):
             workdir.mkdir()
             _make_fake_launcher(fake, sleep_sec=0.35)
 
-            with mock.patch.object(mcp_server, "LAUNCHER", fake), mock.patch.dict(
-                os.environ, {"COMMLAUDE_LOG_DIR": str(log_dir)}, clear=False
+            with mock.patch.object(mcp_server, "LAUNCHER", fake), mock.patch.object(
+                mcp_server, "CODEX_LAUNCHER", fake
+            ), mock.patch.dict(
+                os.environ, {"COMMLAUDE_LOG_DIR": str(log_dir), "COMMLAUDE_HARNESS": "claude"}, clear=False
             ):
                 launched = mcp_server.execute_tool(
                     "run_smart_worker",
@@ -508,7 +555,7 @@ class McpServerTests(unittest.TestCase):
             _make_fake_launcher(sleeper, sleep_sec=30.0)
 
             with mock.patch.object(mcp_server, "LAUNCHER", sleeper), mock.patch.dict(
-                os.environ, {"COMMLAUDE_LOG_DIR": str(log_dir)}, clear=False
+                os.environ, {"COMMLAUDE_LOG_DIR": str(log_dir), "COMMLAUDE_HARNESS": "claude"}, clear=False
             ):
                 # 1. Cancel a running background job
                 launched = mcp_server.execute_tool(
@@ -618,6 +665,223 @@ class McpServerTests(unittest.TestCase):
                 tail = mcp_server._read_tail(big_log, 32)
                 self.assertTrue(tail.endswith("TAIL_MARKER"))
                 self.assertLessEqual(len(tail), 32)
+
+    def test_dual_harness_defaults_overrides_resume_and_recovery(self) -> None:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            temp = Path(tmp)
+            fake_claude = temp / "fake-claude"
+            fake_codex = temp / "fake-codex"
+            log_dir = temp / "logs"
+            workdir = temp / "repo"
+            workdir.mkdir()
+            _make_fake_launcher(fake_claude)
+            _make_fake_codex_launcher(fake_codex)
+
+            resps = _rpc_roundtrip(
+                fake_claude,
+                [
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/call",
+                        "params": {"name": "ask_astra", "arguments": {"prompt": "Compare A vs B", "cwd": str(workdir)}},
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "run_supervisor",
+                            "arguments": {"prompt": "Check diff", "effort": "medium", "cwd": str(workdir)},
+                        },
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "run_smart_worker",
+                            "arguments": {
+                                "prompt": "Read paper",
+                                "effort": "xhigh",
+                                "cwd": str(workdir),
+                                "worktree": True,
+                            },
+                        },
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 4,
+                        "method": "tools/call",
+                        "params": {"name": "run_critic", "arguments": {"prompt": "Audit claims", "cwd": str(workdir)}},
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 5,
+                        "method": "tools/call",
+                        "params": {"name": "run_worker", "arguments": {"prompt": "Fix bug", "cwd": str(workdir)}},
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 6,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "run_worker",
+                            "arguments": {"prompt": "Fix bug via codex", "cwd": str(workdir), "harness": "codex"},
+                        },
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 7,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "run_smart_worker",
+                            "arguments": {
+                                "prompt": "Resume paper audit",
+                                "cwd": str(workdir),
+                                "session_id": "codex-thread-prev",
+                            },
+                        },
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 8,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "ask_astra",
+                            "arguments": {"prompt": "Fallback to claude", "cwd": str(workdir), "harness": "claude"},
+                        },
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 9,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "ask_astra",
+                            "arguments": {"prompt": "Bad harness", "cwd": str(workdir), "harness": "unknown"},
+                        },
+                    },
+                ],
+                log_dir=log_dir,
+                codex_launcher=fake_codex,
+            )
+            by_id = {r["id"]: r for r in resps}
+
+            # Default codex roles: astra, supervisor, smart_worker, critic
+            astra = _extract_fake_result(by_id[1])
+            self.assertEqual(astra["harness"], "codex")
+            self.assertEqual(astra["argv"][0], "exec")
+            self.assertEqual(astra["argv"][astra["argv"].index("-s") + 1], "read-only")
+            self.assertIn('web_search="live"', astra["argv"])
+            self.assertIn('model_reasoning_effort="xhigh"', astra["argv"])
+            self.assertTrue(any(arg.startswith("developer_instructions=") for arg in astra["argv"]))
+            self.assertIn("harness: codex", by_id[1]["result"]["content"][0]["text"])
+            self.assertIn("session_id: codex-thread-5678", by_id[1]["result"]["content"][0]["text"])
+            self.assertIn("tokens: in=4200 cached=1024 out=88 reasoning=40", by_id[1]["result"]["content"][0]["text"])
+
+            sup = _extract_fake_result(by_id[2])
+            self.assertEqual(sup["harness"], "codex")
+            self.assertEqual(sup["argv"][sup["argv"].index("-s") + 1], "read-only")
+            self.assertIn('web_search="disabled"', sup["argv"])
+            self.assertIn('model_reasoning_effort="medium"', sup["argv"])
+
+            smart = _extract_fake_result(by_id[3])
+            self.assertEqual(smart["harness"], "codex")
+            self.assertEqual(smart["argv"][smart["argv"].index("-s") + 1], "workspace-write")
+            self.assertIn('web_search="live"', smart["argv"])
+            self.assertIn('model_reasoning_effort="xhigh"', smart["argv"])
+            self.assertIn("--worktree", smart["argv"])
+
+            critic = _extract_fake_result(by_id[4])
+            self.assertEqual(critic["harness"], "codex")
+            self.assertEqual(critic["argv"][critic["argv"].index("-s") + 1], "read-only")
+            self.assertIn('web_search="live"', critic["argv"])
+            self.assertIn('model_reasoning_effort="high"', critic["argv"])
+
+            # Default claude role: run_worker
+            worker_default = _extract_fake_result(by_id[5])
+            self.assertIn("harness: claude", by_id[5]["result"]["content"][0]["text"])
+            self.assertIn("--agent", worker_default["argv"])
+
+            # Per-call override: run_worker -> codex
+            worker_codex = _extract_fake_result(by_id[6])
+            self.assertEqual(worker_codex["harness"], "codex")
+            self.assertEqual(worker_codex["argv"][worker_codex["argv"].index("-s") + 1], "workspace-write")
+
+            # Codex resume path
+            resumed = _extract_fake_result(by_id[7])
+            self.assertEqual(resumed["argv"][:2], ["exec", "resume"])
+            self.assertIn("codex-thread-prev", resumed["argv"])
+            self.assertNotIn("-s", resumed["argv"])
+            self.assertFalse(any(arg.startswith("developer_instructions=") for arg in resumed["argv"]))
+
+            # Per-call override: ask_astra -> claude
+            astra_claude = _extract_fake_result(by_id[8])
+            self.assertIn("harness: claude", by_id[8]["result"]["content"][0]["text"])
+            self.assertIn("--disallowedTools", astra_claude["argv"])
+
+            # Invalid harness rejected
+            self.assertTrue(by_id[9]["result"]["isError"])
+            self.assertIn("harness", by_id[9]["result"]["content"][0]["text"])
+
+            # Codex error handling (turn.failed)
+            fail_codex = temp / "fail-codex"
+            _make_fake_codex_launcher(fail_codex, fail=True)
+            fail_resps = _rpc_roundtrip(
+                fake_claude,
+                [
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/call",
+                        "params": {"name": "run_critic", "arguments": {"prompt": "Fail please", "cwd": str(workdir)}},
+                    }
+                ],
+                log_dir=log_dir,
+                codex_launcher=fail_codex,
+            )
+            self.assertTrue(fail_resps[0]["result"]["isError"])
+            self.assertIn("simulated codex error", fail_resps[0]["result"]["content"][0]["text"])
+
+            # Cross-process recovery for persisted Codex JSONL log
+            with mock.patch.dict(os.environ, {"COMMLAUDE_LOG_DIR": str(log_dir)}, clear=False):
+                codex_ext_id = "20261209-000000-critic-dead02"
+                ext_stdout = log_dir / f"{codex_ext_id}.stdout.log"
+                ext_stderr = log_dir / f"{codex_ext_id}.stderr.log"
+                ext_result = log_dir / f"{codex_ext_id}.result.txt"
+                ext_stdout.write_text(
+                    json.dumps({"type": "thread.started", "thread_id": "codex-rec-99"}) + "\n"
+                    + json.dumps({"type": "turn.started"}) + "\n"
+                    + json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "Codex Recovered OK"}}) + "\n"
+                    + json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1000, "output_tokens": 50}}) + "\n",
+                    encoding="utf-8",
+                )
+                ext_stderr.write_text("", encoding="utf-8")
+                mcp_server._atomic_write_json(
+                    log_dir / f"{codex_ext_id}.json",
+                    {
+                        "job_id": codex_ext_id,
+                        "tool": "run_critic",
+                        "harness": "codex",
+                        "agent": "critic",
+                        "model": "group/role-critic",
+                        "effort": "high",
+                        "cwd": str(workdir),
+                        "pid": 999998,
+                        "pgid": 999998,
+                        "status": "running",
+                        "started_at": "2026-12-09T00:00:00Z",
+                        "stdout_path": str(ext_stdout),
+                        "stderr_path": str(ext_stderr),
+                        "result_path": str(ext_result),
+                    },
+                )
+                recovered = mcp_server.execute_tool("check_job", {"job_id": codex_ext_id})
+                self.assertFalse(recovered["isError"])
+                self.assertIn("status: done", recovered["content"][0]["text"])
+                self.assertIn("harness: codex", recovered["content"][0]["text"])
+                self.assertIn("codex-rec-99", recovered["content"][0]["text"])
+                self.assertIn("Codex Recovered OK", recovered["content"][0]["text"])
 
 
 if __name__ == "__main__":

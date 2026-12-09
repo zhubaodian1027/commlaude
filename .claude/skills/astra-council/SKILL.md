@@ -20,7 +20,7 @@ description: Fast two-model thinking workflow (User, Neon, Astra) for natural-la
    - **核心结论（说人话版）**
    - **Astra 的高价值洞见 / 突破点**
    - **Neon 补充视角** — strip any residual defensive filler (negative scope disclaimers, unrequested contrasts, or ungrounded prerequisites) during translation while preserving every genuine unread/missing file, unverified gap, or failed check Astra surfaced; check Option A against both **modal boilerplate drift** (generic template dressed up as first-principles) and **over-theorizing / ungrounded novelty** (violating fixed constraints or adding abstraction where existing repo conventions win), and note any ignored engineering experience.
-   - **下一步建议** — state whether a small task fits `/worker`, deep literature reading or batch synthesis fits `/smarter`, standalone read-only verification fits `/reviewer`, a clear implementation needs `/kimi`, the design justifies `/commlaude`, or no further workflow is needed.
+   - **下一步建议** — state whether a small task fits `/worker`, deep literature reading or batch synthesis fits `/smarter`, standalone read-only verification fits `/reviewer`, a clear implementation needs `/fast-delegate`, the design justifies `/commlaude`, or no further workflow is needed.
 4. Preserve exact formulas, proofs, and code when precision matters. Show longer raw Astra excerpts only when the user asks.
 
 Do not create worker tasks or modify production files in this workflow.

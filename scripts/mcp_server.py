@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal stdlib-only stdio MCP server exposing commlaude's isolated subagents."""
+"""Minimal stdlib-only stdio MCP server exposing commlaude's isolated subagents (Codex CLI & Claude Code)."""
 
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ except ImportError:  # pragma: no cover - non-POSIX fallback
 
 ROOT = Path(__file__).resolve().parent.parent
 LAUNCHER = Path(os.environ.get("COMMLAUDE_LAUNCHER", str(ROOT / "bin/claude-orchestra")))
+CODEX_LAUNCHER = Path(os.environ.get("COMMLAUDE_CODEX_LAUNCHER", str(ROOT / "bin/codex-orchestra")))
 AGENTS_DIR = ROOT / ".claude/agents"
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 DEFAULT_TIMEOUT = int(os.environ.get("COMMLAUDE_MCP_TIMEOUT", "600"))
@@ -33,9 +34,26 @@ DEFAULT_WRITE_PERM = os.environ.get("COMMLAUDE_MCP_PERMISSION_MODE", "auto")
 READ_ONLY_DENY = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 STRICT_READ_ONLY_DENY = (*READ_ONLY_DENY, "Bash")
 VALID_WRITE_PERMS = ("auto", "acceptEdits", "bypassPermissions")
+VALID_HARNESSES = ("codex", "claude")
 VALID_ASTRA_MODES = ("architecture", "diagnosis", "critique")
 VALID_CRITIC_MODES = ("post_audit", "pre_scout")
 VALID_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+CODEX_RUNTIME_NOTES: dict[str, str] = {
+    "ask_astra": (
+        "[Codex Runtime Note] You are running inside a kernel-enforced read-only OS sandbox. "
+        "Use read-only shell commands (e.g. rg, sed, nl, git status/diff/log) to inspect files directly; "
+        "never attempt to modify files."
+    ),
+    "run_supervisor": (
+        "[Codex Runtime Note] You are running inside a kernel-enforced read-only OS sandbox. "
+        "Inspect code and run read-only verification/test commands without writing to the workspace."
+    ),
+    "run_critic": (
+        "[Codex Runtime Note] You are running inside a kernel-enforced read-only OS sandbox. "
+        "Inspect files via read-only shell commands and run counterexamples inline in memory "
+        "(e.g. python3 -c '...') without modifying repository or deliverable files."
+    ),
+}
 MAX_WAIT_SECONDS = 120
 MAX_LIST_LIMIT = 50
 MAX_TAIL_CHARS = 16000
@@ -354,12 +372,29 @@ def _load_agent_meta(agent: str) -> dict[str, str]:
     return meta
 
 
-def _common_props(*, writable: bool = False) -> dict[str, Any]:
+def _load_agent_body(agent: str) -> str:
+    path = AGENTS_DIR / f"{agent}.md"
+    if not path.is_file():
+        return ""
+    text = path.read_text(encoding="utf-8")
+    stripped = re.sub(r"\A---\n.*?\n---\n*", "", text, count=1, flags=re.DOTALL)
+    return stripped.strip()
+
+
+def _common_props(*, writable: bool = False, default_harness: str = "codex") -> dict[str, Any]:
     props: dict[str, Any] = {
         "prompt": {"type": "string", "description": "Task or review prompt for the subagent."},
         "cwd": {"type": "string", "description": "Optional working directory (project root)."},
-        "session_id": {"type": "string", "description": "Optional session_id from a prior call to --resume."},
+        "session_id": {"type": "string", "description": "Optional session_id from a prior call to resume."},
         "timeout_seconds": {"type": "integer", "minimum": 10, "description": "Optional execution timeout in seconds."},
+        "harness": {
+            "type": "string",
+            "enum": list(VALID_HARNESSES),
+            "description": (
+                f"Optional runtime harness override: 'codex' or 'claude' (default: '{default_harness}'). "
+                "Can also be overridden via COMMLAUDE_HARNESS or COMMLAUDE_HARNESS_<TOOL>."
+            ),
+        },
         "background": {
             "type": "boolean",
             "default": False,
@@ -378,7 +413,10 @@ def _common_props(*, writable: bool = False) -> dict[str, Any]:
         props["permission_mode"] = {
             "type": "string",
             "enum": list(VALID_WRITE_PERMS),
-            "description": "Claude Code headless permission mode (default: auto).",
+            "description": (
+                "Headless permission mode (default: auto; for Codex harness maps 'bypassPermissions' "
+                "to danger-full-access and others to workspace-write)."
+            ),
         }
     return props
 
@@ -387,15 +425,15 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "ask_astra",
         "description": (
-            "Invoke astra-architect (group/role-architect, strictly read-only + Web) "
+            "Invoke astra-architect (group/role-architect, default harness: codex read-only + Web) "
             "for first-principles vs. pragmatic architectural blueprints, deep root-cause diagnosis, or critique. "
             "Supports mode ('architecture' default, 'diagnosis', 'critique'), "
-            "effort ('low'..'max', default from astra-architect.md, i.e. 'xhigh'), and optional background=true."
+            "effort ('low'..'max', default from astra-architect.md, i.e. 'xhigh'), optional harness override, and background=true."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                **_common_props(),
+                **_common_props(default_harness="codex"),
                 "mode": {
                     "type": "string",
                     "enum": list(VALID_ASTRA_MODES),
@@ -419,18 +457,23 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "run_supervisor",
         "description": (
-            "Invoke kimi-supervisor (group/role-supervisor, read-only + safe Bash verification). "
+            "Invoke reviewer (group/role-supervisor, default harness: codex read-only + verification). "
             "Defaults to MODE: REVIEW for standalone or pipeline review; pass mode='DECOMPOSE' for 02-tasks.json. "
-            "Supports optional background=true."
+            "Supports optional effort ('low'..'max'), harness override, and background=true."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                **_common_props(),
+                **_common_props(default_harness="codex"),
                 "mode": {
                     "type": "string",
                     "enum": ["REVIEW", "DECOMPOSE"],
                     "description": "Supervisor mode (default: REVIEW).",
+                },
+                "effort": {
+                    "type": "string",
+                    "enum": list(VALID_EFFORTS),
+                    "description": "Optional reasoning effort override (low, medium, high, xhigh, max).",
                 },
             },
             "required": ["prompt"],
@@ -439,13 +482,13 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "run_worker",
         "description": (
-            "Invoke worker (group/role-worker-code) for scoped implementation, tests, docs, "
-            "long-task launch/checks, or read-only scouting (mode='scout'). Supports optional background=true."
+            "Invoke worker (group/role-worker-code, default harness: claude) for scoped implementation, tests, docs, "
+            "long-task launch/checks, or read-only scouting (mode='scout'). Supports optional harness='codex' and background=true."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                **_common_props(writable=True),
+                **_common_props(writable=True, default_harness="claude"),
                 "mode": {
                     "type": "string",
                     "enum": ["execution", "scout"],
@@ -458,27 +501,37 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "run_smart_worker",
         "description": (
-            "Invoke smart-worker (group/role-smart-worker, effort=high, read/write + Web) "
+            "Invoke smart-worker (group/role-smart-worker, effort=high, default harness: codex workspace-write + Web) "
             "for deep paper reading, literature synthesis, research writing, and complex analysis. "
-            "Pass background=true for tasks expected to exceed ~2 minutes, then poll with check_job."
+            "Supports optional effort ('low'..'max'), harness='claude' for dynamic local image reading, and background=true."
         ),
         "inputSchema": {
             "type": "object",
-            "properties": _common_props(writable=True),
+            "properties": {
+                **_common_props(writable=True, default_harness="codex"),
+                "effort": {
+                    "type": "string",
+                    "enum": list(VALID_EFFORTS),
+                    "description": (
+                        "Optional reasoning effort override (low, medium, high, xhigh, max); "
+                        "overrides agent frontmatter default (high)."
+                    ),
+                },
+            },
             "required": ["prompt"],
         },
     },
     {
         "name": "run_critic",
         "description": (
-            "Invoke critic (group/role-critic, effort=high, read-only + Web + read-only/ephemeral Bash) "
+            "Invoke critic (group/role-critic, effort=high, default harness: codex read-only + Web + inline Bash) "
             "as smart-worker's adversarial research companion (isolated from astra-architect). "
-            "Supports mode ('post_audit' default, 'pre_scout'), optional effort ('low'..'max'), and background=true."
+            "Supports mode ('post_audit' default, 'pre_scout'), optional effort ('low'..'max'), harness override, and background=true."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                **_common_props(),
+                **_common_props(default_harness="codex"),
                 "mode": {
                     "type": "string",
                     "enum": list(VALID_CRITIC_MODES),
@@ -555,11 +608,41 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 TOOL_SPECS: dict[str, dict[str, Any]] = {
-    "ask_astra": {"agent": "astra-architect", "default_model": "group/role-architect", "writable": False},
-    "run_supervisor": {"agent": "kimi-supervisor", "default_model": "group/role-supervisor", "writable": False},
-    "run_worker": {"agent": "worker", "default_model": "group/role-worker-code", "writable": True},
-    "run_smart_worker": {"agent": "smart-worker", "default_model": "group/role-smart-worker", "writable": True},
-    "run_critic": {"agent": "critic", "default_model": "group/role-critic", "writable": False},
+    "ask_astra": {
+        "agent": "astra-architect",
+        "default_model": "group/role-architect",
+        "writable": False,
+        "default_harness": "codex",
+        "codex_web_search": "live",
+    },
+    "run_supervisor": {
+        "agent": "reviewer",
+        "default_model": "group/role-supervisor",
+        "writable": False,
+        "default_harness": "codex",
+        "codex_web_search": "disabled",
+    },
+    "run_worker": {
+        "agent": "worker",
+        "default_model": "group/role-worker-code",
+        "writable": True,
+        "default_harness": "claude",
+        "codex_web_search": "disabled",
+    },
+    "run_smart_worker": {
+        "agent": "smart-worker",
+        "default_model": "group/role-smart-worker",
+        "writable": True,
+        "default_harness": "codex",
+        "codex_web_search": "live",
+    },
+    "run_critic": {
+        "agent": "critic",
+        "default_model": "group/role-critic",
+        "writable": False,
+        "default_harness": "codex",
+        "codex_web_search": "live",
+    },
 }
 
 
@@ -584,6 +667,106 @@ def _parse_claude_json(stdout: str) -> dict[str, Any] | None:
         except json.JSONDecodeError:
             continue
     return None
+
+
+def _parse_codex_jsonl(stdout: str) -> dict[str, Any] | None:
+    text = stdout.strip()
+    if not text:
+        return None
+    session_id = ""
+    num_turns = 0
+    messages: list[str] = []
+    errors: list[str] = []
+    is_error = False
+    usage: dict[str, int] = {}
+    has_terminal_or_msg = False
+
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        ev_type = ev.get("type")
+        if ev_type == "thread.started":
+            tid = ev.get("thread_id")
+            if isinstance(tid, str) and tid:
+                session_id = tid
+        elif ev_type == "turn.started":
+            num_turns += 1
+        elif ev_type == "item.completed":
+            item = ev.get("item")
+            if isinstance(item, dict):
+                item_type = item.get("type")
+                if item_type == "agent_message":
+                    msg_text = str(item.get("text") or "").strip()
+                    if msg_text:
+                        messages.append(msg_text)
+                        has_terminal_or_msg = True
+                elif item_type == "error":
+                    # Non-fatal item warnings (e.g. metadata notices) are recorded as fallback only.
+                    item_msg = str(item.get("message") or "").strip()
+                    if item_msg and "Model metadata for" not in item_msg:
+                        errors.append(item_msg)
+        elif ev_type == "turn.completed":
+            has_terminal_or_msg = True
+            turn_usage = ev.get("usage")
+            if isinstance(turn_usage, dict):
+                for key in ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens"):
+                    val = turn_usage.get(key)
+                    if isinstance(val, int) and not isinstance(val, bool):
+                        usage[key] = usage.get(key, 0) + val
+        elif ev_type == "turn.failed":
+            has_terminal_or_msg = True
+            is_error = True
+            err_obj = ev.get("error")
+            if isinstance(err_obj, dict):
+                msg = str(err_obj.get("message") or "").strip()
+                if msg:
+                    errors.append(msg)
+        elif ev_type == "error":
+            has_terminal_or_msg = True
+            is_error = True
+            msg = str(ev.get("message") or "").strip()
+            if msg:
+                errors.append(msg)
+
+    if not has_terminal_or_msg:
+        return None
+
+    result_text = messages[-1] if messages else ("\n".join(dict.fromkeys(errors)).strip() if errors else "")
+    return {
+        "type": "result",
+        "is_error": is_error,
+        "session_id": session_id,
+        "duration_ms": 0,
+        "num_turns": num_turns,
+        "permission_denials": [],
+        "usage": usage,
+        "result": result_text,
+    }
+
+
+def _resolve_harness(tool_name: str, args: dict[str, Any]) -> str:
+    arg_val = args.get("harness")
+    if arg_val is not None:
+        if not isinstance(arg_val, str) or arg_val.strip().lower() not in VALID_HARNESSES:
+            raise ValueError(f"`harness` must be one of {VALID_HARNESSES}.")
+        return arg_val.strip().lower()
+
+    role_env_key = f"COMMLAUDE_HARNESS_{tool_name.upper()}"
+    for env_key in (role_env_key, "COMMLAUDE_HARNESS"):
+        raw = os.environ.get(env_key, "").strip().lower()
+        if raw:
+            if raw not in VALID_HARNESSES:
+                raise ValueError(f"{env_key} must be one of {VALID_HARNESSES}, got {raw!r}.")
+            return raw
+
+    return str(TOOL_SPECS[tool_name].get("default_harness", "claude"))
 
 
 def _validate_effort(args: dict[str, Any]) -> str | None:
@@ -658,6 +841,7 @@ def _build_invocation(tool_name: str, args: dict[str, Any]) -> tuple[list[str], 
         mode = args.get("mode", "REVIEW")
         if mode not in ("REVIEW", "DECOMPOSE"):
             raise ValueError("`mode` must be 'REVIEW' or 'DECOMPOSE'.")
+        effort_override = _validate_effort(args)
         disallowed = READ_ONLY_DENY
         if not re.search(r"\bMODE:\s*(REVIEW|DECOMPOSE)\b", effective_prompt):
             effective_prompt = f"MODE: {mode}\n\n{effective_prompt}"
@@ -672,6 +856,7 @@ def _build_invocation(tool_name: str, args: dict[str, Any]) -> tuple[list[str], 
         else:
             perm_mode = args.get("permission_mode", DEFAULT_WRITE_PERM)
     elif tool_name == "run_smart_worker":
+        effort_override = _validate_effort(args)
         perm_mode = args.get("permission_mode", DEFAULT_WRITE_PERM)
     elif tool_name == "run_critic":
         mode = args.get("mode", "post_audit")
@@ -685,30 +870,88 @@ def _build_invocation(tool_name: str, args: dict[str, Any]) -> tuple[list[str], 
     if perm_mode not in VALID_WRITE_PERMS:
         raise ValueError(f"`permission_mode` must be one of {VALID_WRITE_PERMS}.")
 
-    cmd = [
-        str(LAUNCHER),
-        "-p",
-        "--agent",
-        agent,
-        "--output-format",
-        "json",
-        "--permission-mode",
-        perm_mode,
-        "--permission-prompts",
-        "none",
-    ]
-    if disallowed:
-        cmd.extend(["--disallowedTools", ",".join(disallowed)])
-    if spec["writable"] and args.get("worktree") is True:
-        cmd.append("--worktree")
-    if session_id:
-        cmd.extend(["--resume", session_id.strip()])
-
+    harness = _resolve_harness(tool_name, args)
+    effective_effort = effort_override or meta.get("effort")
     env = os.environ.copy()
     env["ORCHESTRA_MAIN_MODEL"] = model
-    effective_effort = effort_override or meta.get("effort")
+    env["COMMLAUDE_ACTIVE_HARNESS"] = harness
     if effective_effort:
         env["ORCHESTRA_EFFORT"] = effective_effort
+
+    if harness == "codex":
+        is_read_only = (not spec["writable"]) or (tool_name == "run_worker" and args.get("mode", "execution") == "scout")
+        if is_read_only:
+            sandbox = "read-only"
+        elif perm_mode == "bypassPermissions":
+            sandbox = "danger-full-access"
+        else:
+            sandbox = "workspace-write"
+        web_search = str(spec.get("codex_web_search", "disabled"))
+
+        if session_id:
+            cmd = [
+                str(CODEX_LAUNCHER),
+                "exec",
+                "resume",
+                "-m",
+                model,
+                "--skip-git-repo-check",
+                "--json",
+                "-c",
+                'approval_policy="never"',
+                "-c",
+                f'web_search="{web_search}"',
+            ]
+            if effective_effort:
+                cmd.extend(["-c", f'model_reasoning_effort="{effective_effort}"'])
+            if spec["writable"] and args.get("worktree") is True:
+                cmd.append("--worktree")
+            cmd.extend([session_id.strip(), "-"])
+        else:
+            dev_instructions = _load_agent_body(agent)
+            runtime_note = CODEX_RUNTIME_NOTES.get(tool_name)
+            if runtime_note:
+                dev_instructions = f"{dev_instructions}\n\n{runtime_note}" if dev_instructions else runtime_note
+            cmd = [
+                str(CODEX_LAUNCHER),
+                "exec",
+                "-m",
+                model,
+                "-s",
+                sandbox,
+                "--skip-git-repo-check",
+                "--json",
+                "-c",
+                'approval_policy="never"',
+                "-c",
+                f'web_search="{web_search}"',
+            ]
+            if effective_effort:
+                cmd.extend(["-c", f'model_reasoning_effort="{effective_effort}"'])
+            if dev_instructions:
+                cmd.extend(["-c", f"developer_instructions={json.dumps(dev_instructions, ensure_ascii=False)}"])
+            if spec["writable"] and args.get("worktree") is True:
+                cmd.append("--worktree")
+            cmd.append("-")
+    else:
+        cmd = [
+            str(LAUNCHER),
+            "-p",
+            "--agent",
+            agent,
+            "--output-format",
+            "json",
+            "--permission-mode",
+            perm_mode,
+            "--permission-prompts",
+            "none",
+        ]
+        if disallowed:
+            cmd.extend(["--disallowedTools", ",".join(disallowed)])
+        if spec["writable"] and args.get("worktree") is True:
+            cmd.append("--worktree")
+        if session_id:
+            cmd.extend(["--resume", session_id.strip()])
 
     return cmd, env, effective_prompt, cwd, timeout, model
 
@@ -722,6 +965,8 @@ def _format_completed_result(
     returncode: int | None,
     stdout_text: str,
     stderr_text: str,
+    harness: str = "claude",
+    elapsed_s: float | None = None,
     timed_out: bool = False,
     canceled: bool = False,
     timeout: int = DEFAULT_TIMEOUT,
@@ -732,7 +977,10 @@ def _format_completed_result(
         body = f"{agent} job {job_id} was canceled."
         if tail:
             body += f"\n\nLast output:\n{tail}"
-        text = f"[commlaude-mcp]\njob_id: {job_id}\nstatus: canceled\nagent: {agent}\nmodel: {model}\n---\n{body}"
+        text = (
+            f"[commlaude-mcp]\njob_id: {job_id}\nstatus: canceled\nharness: {harness}\n"
+            f"agent: {agent}\nmodel: {model}\n---\n{body}"
+        )
         updates = {"exit_code": returncode, "is_error": True, "error_summary": "canceled"}
         return "canceled", updates, {"content": [{"type": "text", "text": text}], "isError": True}
 
@@ -741,26 +989,33 @@ def _format_completed_result(
         body = f"{agent} timed out after {timeout}s."
         if tail:
             body += f"\n\nLast stderr/stdout:\n{tail}"
-        text = f"[commlaude-mcp]\njob_id: {job_id}\nstatus: timeout\nagent: {agent}\nmodel: {model}\n---\n{body}"
+        text = (
+            f"[commlaude-mcp]\njob_id: {job_id}\nstatus: timeout\nharness: {harness}\n"
+            f"agent: {agent}\nmodel: {model}\n---\n{body}"
+        )
         updates = {"exit_code": returncode, "is_error": True, "error_summary": f"timed out after {timeout}s"}
         return "timeout", updates, {"content": [{"type": "text", "text": text}], "isError": True}
 
-    payload = _parse_claude_json(stdout_text)
+    payload = _parse_codex_jsonl(stdout_text) if harness == "codex" else _parse_claude_json(stdout_text)
     if payload is None:
         detail = (stderr_text or stdout_text or f"exit code {returncode}").strip()
         summary = detail.splitlines()[-1][:240] if detail else f"exit code {returncode}"
-        text = f"{agent} failed (exit {returncode}, job_id={job_id}):\n{detail[-4000:]}"
+        text = f"{agent} failed (exit {returncode}, job_id={job_id}, harness={harness}):\n{detail[-4000:]}"
         updates = {"exit_code": returncode, "is_error": True, "error_summary": summary}
         return "error", updates, {"content": [{"type": "text", "text": text}], "isError": True}
 
     is_error = bool(payload.get("is_error")) or (returncode is not None and returncode != 0)
     session_id = str(payload.get("session_id") or "")
     duration_ms = payload.get("duration_ms", 0)
+    if not duration_ms and elapsed_s is not None:
+        duration_ms = int(round(elapsed_s * 1000))
     num_turns = payload.get("num_turns", 0)
     denials = payload.get("permission_denials") or []
+    usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
 
     header = [
         f"job_id: {job_id}",
+        f"harness: {harness}",
         f"agent: {agent}",
         f"model: {model}",
         f"session_id: {session_id}",
@@ -768,7 +1023,14 @@ def _format_completed_result(
         f"num_turns: {num_turns}",
     ]
     if effort:
-        header.insert(3, f"effort: {effort}")
+        header.insert(4, f"effort: {effort}")
+    if usage:
+        tok_parts = []
+        for label, key in (("in", "input_tokens"), ("cached", "cached_input_tokens"), ("out", "output_tokens"), ("reasoning", "reasoning_output_tokens")):
+            if key in usage:
+                tok_parts.append(f"{label}={usage[key]}")
+        if tok_parts:
+            header.append("tokens: " + " ".join(tok_parts))
     if denials:
         header.append(f"permission_denials: {json.dumps(denials, ensure_ascii=False)}")
     body = str(payload.get("result") or "").strip()
@@ -784,6 +1046,7 @@ def _format_completed_result(
         "duration_ms": duration_ms,
         "num_turns": num_turns,
         "permission_denials": denials,
+        "usage": usage,
         "error_summary": err_summary,
     }
     return status, updates, {"content": [{"type": "text", "text": text}], "isError": is_error}
@@ -807,8 +1070,12 @@ def _start_job(
     background: bool,
 ) -> tuple[_JobHandle, dict[str, Any]]:
     agent = TOOL_SPECS[tool_name]["agent"]
+    harness = env.get("COMMLAUDE_ACTIVE_HARNESS") or str(TOOL_SPECS[tool_name].get("default_harness", "claude"))
     effort = env.get("ORCHESTRA_EFFORT")
-    perm_mode = cmd[cmd.index("--permission-mode") + 1] if "--permission-mode" in cmd else DEFAULT_WRITE_PERM
+    if harness == "codex":
+        perm_mode = cmd[cmd.index("-s") + 1] if "-s" in cmd else "resume"
+    else:
+        perm_mode = cmd[cmd.index("--permission-mode") + 1] if "--permission-mode" in cmd else DEFAULT_WRITE_PERM
 
     log_dir = _log_dir()
     job_id = _new_job_id(agent)
@@ -864,6 +1131,7 @@ def _start_job(
     meta: dict[str, Any] = {
         "job_id": job_id,
         "tool": tool_name,
+        "harness": harness,
         "agent": agent,
         "model": model,
         "effort": effort or "",
@@ -923,6 +1191,8 @@ def _start_job(
             returncode=returncode,
             stdout_text=stdout_text,
             stderr_text=stderr_text,
+            harness=harness,
+            elapsed_s=elapsed_s,
             timed_out=timed_out and not canceled,
             canceled=canceled,
             timeout=timeout,
@@ -993,7 +1263,20 @@ def _reconcile_external_job(
         updated["finished_at"] = _utc_now()
         updated["elapsed_s"] = elapsed_s
 
-        payload = _parse_claude_json(stdout_text)
+        recorded_harness = str(current.get("harness") or "").strip().lower()
+        if recorded_harness == "codex":
+            payload = _parse_codex_jsonl(stdout_text)
+            detected_harness = "codex"
+        elif recorded_harness == "claude":
+            payload = _parse_claude_json(stdout_text)
+            detected_harness = "claude"
+        else:
+            payload = _parse_claude_json(stdout_text)
+            detected_harness = "claude"
+            if payload is None:
+                payload = _parse_codex_jsonl(stdout_text)
+                if payload is not None:
+                    detected_harness = "codex"
         if payload is not None:
             status, updates, mcp_res = _format_completed_result(
                 job_id=job_id,
@@ -1003,6 +1286,8 @@ def _reconcile_external_job(
                 returncode=0 if not payload.get("is_error") else 1,
                 stdout_text=stdout_text,
                 stderr_text=stderr_text,
+                harness=detected_harness,
+                elapsed_s=elapsed_s,
             )
             updated.update(updates)
             updated["status"] = status
@@ -1151,6 +1436,7 @@ def _execute_check_job(args: dict[str, Any]) -> dict[str, Any]:
             f"job_id: {job_id}",
             f"status: running",
             f"pid: {meta.get('pid', '')}",
+            f"harness: {meta.get('harness', 'claude')}",
             f"agent: {meta.get('agent', '')}",
             f"model: {meta.get('model', '')}",
             f"cwd: {meta.get('cwd', '')}",
@@ -1161,7 +1447,7 @@ def _execute_check_job(args: dict[str, Any]) -> dict[str, Any]:
             f"meta_path: {meta_path}",
         ]
         if meta.get("effort"):
-            header.insert(5, f"effort: {meta['effort']}")
+            header.insert(6, f"effort: {meta['effort']}")
         stderr_tail = _read_tail(stderr_path, tail_chars)
         body = "Still running."
         if stderr_tail:
@@ -1306,7 +1592,7 @@ def execute_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
         )
     except OSError as exc:
         return {
-            "content": [{"type": "text", "text": f"Failed to launch {LAUNCHER}: {exc}"}],
+            "content": [{"type": "text", "text": f"Failed to launch {cmd[0]}: {exc}"}],
             "isError": True,
         }
 
@@ -1318,6 +1604,7 @@ def execute_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
             f"status: running",
             f"job_id: {meta['job_id']}",
             f"pid: {meta['pid']}",
+            f"harness: {meta['harness']}",
             f"agent: {meta['agent']}",
             f"model: {meta['model']}",
             f"cwd: {meta['cwd']}",
@@ -1326,7 +1613,7 @@ def execute_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
             f"wait_cmd: {wait_cmd}",
         ]
         if meta.get("effort"):
-            header.insert(5, f"effort: {meta['effort']}")
+            header.insert(6, f"effort: {meta['effort']}")
         body = (
             f'Job launched in background. On hosts with background-command wakeup (e.g. Antigravity), '
             f'run `{wait_cmd}` in the background and end your turn to wake on completion '

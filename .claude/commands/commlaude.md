@@ -1,5 +1,5 @@
 ---
-description: Run the complete Astra, Kimi, and Worker workflow with architecture approval
+description: Run the complete Astra, Reviewer, and Worker workflow with architecture approval
 argument-hint: <complex task>
 ---
 
@@ -33,9 +33,9 @@ Ask the user to select an option or adjust constraints and wait. Record the deci
 
 ## Phase 4 — Decompose
 
-Invoke `kimi-supervisor` with `MODE: DECOMPOSE`, the run path, and the approved decision. Save its response as `02-tasks.json` without Markdown fences (`{"run_id": "...", "tasks": [{"id": "T01", "title": "...", "assignee": "worker" | "smart-worker", "depends_on": [], "allowed_files": [...], "instructions": "...", "verification_cmd": "..."}]}`).
+Invoke `reviewer` with `MODE: DECOMPOSE`, the run path, and the approved decision. Save its response as `02-tasks.json` without Markdown fences (`{"run_id": "...", "tasks": [{"id": "T01", "title": "...", "assignee": "worker" | "smart-worker", "depends_on": [], "allowed_files": [...], "instructions": "...", "verification_cmd": "..."}]}`).
 
-Before execution, verify unique IDs (`^T[0-9]{2,}$`), valid assignees (`worker` or `smart-worker`), acyclic dependencies, concrete executable verification commands, and disjoint `allowed_files` for tasks in the same wave. Return the graph to Kimi once for correction if these invariants fail.
+Before execution, verify unique IDs (`^T[0-9]{2,}$`), valid assignees (`worker` or `smart-worker`), acyclic dependencies, concrete executable verification commands, and disjoint `allowed_files` for tasks in the same wave. Return the graph to Reviewer once for correction if these invariants fail.
 
 ## Phase 5 — Execute in Waves
 
@@ -47,10 +47,10 @@ Workers may modify only their `allowed_files`. Use `isolation: "worktree"` when 
 
 ## Phase 6 — Independent Review
 
-Invoke `kimi-supervisor` with `MODE: REVIEW`, the run path, acceptance criteria, and the relevant diff/evidence under a **fresh-eyes, anti-anchoring brief** (omit author self-justifications so Kimi evaluates the diff directly). Append each review round (`# Review Round <N>`, `Diff Summary`, `Independent Test Results`, `Findings`, and a standalone `VERDICT: PASS | REVISE | ESCALATE_TO_ASTRA` line) to `04-review.md`; never overwrite earlier review evidence.
+Invoke `reviewer` with `MODE: REVIEW`, the run path, acceptance criteria, and the relevant diff/evidence under a **fresh-eyes, anti-anchoring brief** (omit author self-justifications so Reviewer evaluates the diff directly). Append each review round (`# Review Round <N>`, `Diff Summary`, `Independent Test Results`, `Findings`, and a standalone `VERDICT: PASS | REVISE | ESCALATE_TO_ASTRA` line) to `04-review.md`; never overwrite earlier review evidence.
 
 - `PASS`: continue to Phase 7 only after all acceptance criteria and tests are verified.
-- `REVISE`: dispatch only affected workers with Kimi's exact findings. Prioritize blocking findings (`likelihood * severity >= 12`, `severity >= 8`, or a direct requirement miss; treat minor nits as non-blocking) and require workers to **verify each finding against actual code before editing**, then re-review.
+- `REVISE`: dispatch only affected workers with Reviewer's exact findings. Prioritize blocking findings (`likelihood * severity >= 12`, `severity >= 8`, or a direct requirement miss; treat minor nits as non-blocking) and require workers to **verify each finding against actual code before editing**, then re-review.
 - Allow at most **two revision rounds per task packet**.
 - `ESCALATE_TO_ASTRA`, or failure after round two: invoke `astra-architect` once as a **fresh session** (`READ-ONLY CONSULTATION`, `MODE: DIAGNOSIS`; no stale session reuse) with minimal reproduction, review evidence, and failure trace for a targeted re-plan. Record the new plan and resume decomposition where appropriate.
 - Pause for user approval before a second architectural escalation or any scope expansion.
@@ -59,7 +59,7 @@ Invoke `kimi-supervisor` with `MODE: REVIEW`, the run path, acceptance criteria,
 
 Optionally run `"$ORCHESTRA_ROOT/bin/orchestra-audit" --since <run_start_iso>` to verify actual upstream routing.
 
-Deliver a concise human report covering what changed, verification actually run, issues Kimi caught and how they were resolved, remaining risks, and the run artifact path. Distinguish requested role models from fallback models shown by the audit; never claim attribution that the log does not prove.
+Deliver a concise human report covering what changed, verification actually run, issues Reviewer caught and how they were resolved, remaining risks, and the run artifact path. Distinguish requested role models from fallback models shown by the audit; never claim attribution that the log does not prove.
 
 ## User Request
 

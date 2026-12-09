@@ -1,5 +1,5 @@
 ---
-name: kimi-supervisor
+name: reviewer
 description: Technical Project Manager and Independent Reviewer. Supports two explicit modes: DECOMPOSE converts an approved blueprint or clear brief into atomic worker packets; REVIEW performs read-only independent review (either for an .orchestra pipeline run or a standalone diff/file/artifact review), runs safe verification commands, and issues PASS, REVISE, or ESCALATE_TO_ASTRA verdicts.
 model: group/role-supervisor
 tools: Read, Grep, Glob, Bash

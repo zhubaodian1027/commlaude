@@ -1,6 +1,7 @@
 # Runtime orchestration artifacts and local backups
 .orchestra/
 .smoke/
+.codex/
 logs/
 backups/
 .magpie-setup-state

@@ -19,7 +19,7 @@ done
 
 START="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 printf '%s\n' "$START" >"$SMOKE/started-at.txt"
-PROMPT='This is a routing smoke test, not an engineering task. Use the Agent tool once for each of these five subagent types: astra-architect, kimi-supervisor, worker, smart-worker, critic. Make all five independent Agent calls in the same message. Give each agent this exact prompt: "Routing probe only: return OK without inspecting or changing files." Do not invoke any skill and do not perform other work. After the calls finish, report one line per agent with its returned status.'
+PROMPT='This is a routing smoke test, not an engineering task. Use the Agent tool once for each of these five subagent types: astra-architect, reviewer, worker, smart-worker, critic. Make all five independent Agent calls in the same message. Give each agent this exact prompt: "Routing probe only: return OK without inspecting or changing files." Do not invoke any skill and do not perform other work. After the calls finish, report one line per agent with its returned status.'
 
 printf 'Running live probe; this makes model requests through Magpie.\n'
 if ! (cd "$SMOKE" && "$ROOT/bin/claude-orchestra" \

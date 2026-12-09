@@ -2,19 +2,20 @@
 
 # commlaude
 
-**A Communication-First multi-model orchestration Skill — plug [`skills/commlaude/SKILL.md`](./skills/commlaude/SKILL.md) + local stdio MCP (`bin/commlaude-mcp`) into Antigravity, Cursor, Codex, Claude Code, or any Agent Skills host, with a standalone CLI option included.**
+**A Communication-First multi-model orchestration Skill — shipping two drop-in modes in one repo: Multi-Model Dual-Harness MCP ([`commlaude`](./skills/commlaude/SKILL.md)) and Zero-Dependency Antigravity Native ([`commlaude-agy`](./skills/commlaude-agy/SKILL.md)), plus an optional standalone CLI.**
 
-Keep your favorite agent in the driver's seat as the L1 communicator, while delegating read-only architecture, independent review, fast execution, parallel deep research, and critical research audits to 5 isolated Claude Code subagents backed by 7 semantic Magpie `group/role-*` routes — without touching `~/.claude` or existing Magpie bindings.
+Keep your favorite agent in the driver's seat as the L1 communicator while delegating read-only architecture, independent review, fast execution, parallel deep research, and adversarial research audits to L2–L4 specialists: either via the local stdio MCP server (`bin/commlaude-mcp`) dispatching isolated **Codex CLI + Claude Code** subagents through 7 semantic Magpie `group/role-*` routes (without touching `~/.claude` or `~/.codex`), or via **`commlaude-agy`** in Antigravity with **zero Magpie, zero MCP, and zero external CLI dependencies** using native Gemini subagents.
 
 [![GitHub Stars](https://img.shields.io/github/stars/zhubaodian1027/commlaude?style=flat)](https://github.com/zhubaodian1027/commlaude/stargazers)
 ![Agent Skill + MCP](https://img.shields.io/badge/Agent%20Skill%20%2B%20MCP-7c3aed?style=flat)
-![Claude Code CLI](https://img.shields.io/badge/CLI%20Option-Claude%20Code-111827?style=flat)
+![Codex + Claude Dual Harness](https://img.shields.io/badge/MCP%20Harness-Codex%20%2B%20Claude-111827?style=flat)
+![Antigravity Native](https://img.shields.io/badge/Zero--MCP%20Mode-commlaude--agy-0ea5e9?style=flat)
 ![Dependencies](https://img.shields.io/badge/Python-stdlib%20only-2563eb?style=flat)
 ![Isolation](https://img.shields.io/badge/Config-Directory%20Isolated-059669?style=flat)
 
 **English** · [简体中文](./README_zh.md)
 
-[Quickstart (Skill + MCP)](#60-second-quickstart-skill--mcp) · [Why commlaude](#why-commlaude) · [Workflows & MCP Tools](#seven-workflows--mcp-tools) · [Architecture](#architecture--role-groups) · [Standalone CLI (Optional)](#standalone-cli-optional) · [Verification](#verification--attribution) · [Uninstall](#uninstall--rollback)
+[10s Quickstart (Antigravity `commlaude-agy`)](#10-second-quickstart-antigravity-native-commlaude-agy-zero-mcp--zero-magpie) · [60s Quickstart (Multi-Model MCP)](#60-second-quickstart-multi-model-skill--mcp) · [Why commlaude](#why-commlaude) · [Workflows & MCP Tools](#seven-workflows--mcp-tools) · [Architecture](#architecture--role-groups) · [Standalone CLI (Optional)](#standalone-cli-optional) · [Verification](#verification--attribution) · [Uninstall](#uninstall--rollback)
 
 </div>
 
@@ -24,13 +25,19 @@ Keep your favorite agent in the driver's seat as the L1 communicator, while dele
 flowchart TB
     U["User<br/>alignment & architecture approval"] <--> L1["L1 Communicator & Hub (Skill + MCP)<br/>Antigravity · Cursor · Codex · Any Skill/MCP Agent<br/>(or launch via bin/claude-orchestra CLI)"]
 
-    L1 -- "skills/commlaude/SKILL.md → bin/commlaude-mcp" --> MCP["Local Stdio MCP Server<br/>isolated Claude Code subagents + Magpie routing"]
+    L1 -- "Mode 1 · commlaude → bin/commlaude-mcp" --> MCP["Local Stdio MCP Server<br/>Codex CLI + Claude Code dual isolated runtimes + Magpie routing"]
+    L1 -. "Mode 2 · commlaude-agy (Zero MCP / Zero Magpie)" .-> AGY["Antigravity Native Subagents<br/>define_subagent / invoke_subagent (Model=inherit)<br/>reuses the same 5 role prompts & 7 workflows"]
 
-    MCP --> L2["L2 Architect · ask_astra (read-only + web)<br/>group/role-architect<br/>first-principles vs. pragmatic blueprint"]
-    MCP --> L3["L3 Supervisor · run_supervisor (read + test)<br/>group/role-supervisor<br/>task graph · independent code review"]
-    MCP --> L4a["L4a Worker · run_worker (read/write/scout)<br/>group/role-worker-code<br/>scoped code · tests · docs · scouting"]
-    MCP --> L4b["L4b Smart Worker · run_smart_worker (read/write/web)<br/>group/role-smart-worker<br/>parallel paper reading · synthesis · writing"]
-    MCP --> L4c["L4c Research Critic · run_critic (read/web/bash)<br/>group/role-critic<br/>pre-scout leads · falsification · counterexamples"]
+    MCP --> L2["L2 Architect · ask_astra / astra-architect (read-only + web)<br/>group/role-architect<br/>first-principles vs. pragmatic blueprint"]
+    MCP --> L3["L3 Reviewer · run_supervisor / reviewer (read + test)<br/>group/role-supervisor<br/>task graph · independent code review"]
+    MCP --> L4a["L4a Worker · run_worker / worker (read/write/scout)<br/>group/role-worker-code<br/>scoped code · tests · docs · scouting"]
+    MCP --> L4b["L4b Smart Worker · run_smart_worker / smart-worker (read/write/web)<br/>group/role-smart-worker<br/>parallel paper reading · synthesis · writing"]
+    MCP --> L4c["L4c Research Critic · run_critic / critic (read/web/bash)<br/>group/role-critic<br/>pre-scout leads · falsification · counterexamples"]
+    AGY -.-> L2
+    AGY -.-> L3
+    AGY -.-> L4a
+    AGY -.-> L4b
+    AGY -.-> L4c
 
     AM["Auto Mode & Auxiliary Helpers"] -. "pinned bypass (stays=off)" .-> L5["group/role-auto-mode<br/>fast stateless safety & helper checks"]
 ```
@@ -49,7 +56,9 @@ $ ./bin/orchestra-audit --since '2026-11-23T00:00:00Z'
 ```
 
 > [!NOTE]
-> `commlaude` ships as a portable Agent Skill ([`skills/commlaude/SKILL.md`](./skills/commlaude/SKILL.md)) paired with a zero-dependency local stdio MCP server ([`bin/commlaude-mcp`](./bin/commlaude-mcp)), and also offers a standalone CLI launcher. Under the hood, specialist subagents run via `CLAUDE_CONFIG_DIR` inside this repository so your global `~/.claude/` directory and existing Magpie main/tier/subagent bindings remain untouched.
+> `commlaude` ships two co-located modes in a single repository (sharing one `.claude/agents/*.md` single source of truth for all 5 specialist personas and 7 workflows):
+> - **Multi-Model MCP Mode ([`skills/commlaude/SKILL.md`](./skills/commlaude/SKILL.md) + [`bin/commlaude-mcp`](./bin/commlaude-mcp))**: Runs isolated **Codex CLI** (`CODEX_HOME` in `.codex/`) and **Claude Code** (`CLAUDE_CONFIG_DIR` in `.claude/`) specialist subagents backed by Magpie `group/role-*` routing — leaving `~/.claude/`, `~/.codex/`, and existing Magpie bindings untouched.
+> - **Antigravity Native Mode ([`skills/commlaude-agy/SKILL.md`](./skills/commlaude-agy/SKILL.md))**: **Zero MCP, zero Magpie, zero external CLI setup** — runs purely on Antigravity native `define_subagent` / `invoke_subagent` (`Model="inherit"`) with event-driven wakeup.
 
 ---
 
@@ -88,22 +97,41 @@ To keep orchestration both lightweight and rigorous, `commlaude` separates conce
 
 ---
 
-## 60-Second Quickstart (Skill + MCP)
+## 10-Second Quickstart: Antigravity Native `commlaude-agy` (Zero MCP / Zero Magpie)
 
-**Prerequisites**: macOS / Unix, Claude Code CLI (`/opt/homebrew/bin/claude` or `CLAUDE_BIN`, used as the isolated specialist runtime), a running local Magpie gateway on `http://127.0.0.1:3425` (or any Anthropic-compatible gateway supporting group IDs), and Python 3 (stdlib only, 0 third-party dependencies).
+If you use **Antigravity** and want the full L1–L4 specialist roles and 7 workflows **without installing Magpie, configuring MCP, or installing Codex/Claude CLIs**, just clone and link the two skill folders:
+
+```bash
+git clone https://github.com/zhubaodian1027/commlaude.git && cd commlaude
+ln -sfn "$(pwd)/skills/commlaude" ~/.gemini/config/skills/commlaude
+ln -sfn "$(pwd)/skills/commlaude-agy" ~/.gemini/config/skills/commlaude-agy
+```
+
+In a new Antigravity session, invoke **`commlaude-agy`** directly (e.g. *"use commlaude-agy's astra to compare architecture options"* or *"run commlaude-agy smarter + critic on these 3 papers"*):
+- **Zero MCP calls**: Never calls `ask_astra`, `run_*`, `check_job`, or `commlaude-wait`. All subagents default to `Model="inherit"` (your active Gemini model) with `EnableMCPTools: false` and `EnableSubagentTools: false`.
+- **Zero-polling wakeup**: Parallel waves run via native `invoke_subagent` with automatic reactive wakeup; same-topic follow-ups and 1-round `Verify-or-Rebut` patches resume via `send_message(Recipient=<conversationId>)`.
+- **Full spec**: See [`skills/commlaude-agy/SKILL.md`](./skills/commlaude-agy/SKILL.md) and [`skills/commlaude/references/antigravity-native.md`](./skills/commlaude/references/antigravity-native.md).
+
+---
+
+## 60-Second Quickstart (Multi-Model Skill + MCP)
+
+To route each role to heterogeneous frontier models across providers (e.g., GPT for architecture/review/deep research/critic + Grok/DeepSeek for fast workers):
+
+**Prerequisites**: macOS / Unix, Codex CLI (`/opt/homebrew/bin/codex` or `CODEX_BIN`, default harness for GPT roles) and/or Claude Code CLI (`/opt/homebrew/bin/claude` or `CLAUDE_BIN`, default harness for `run_worker`), a running local Magpie gateway on `http://127.0.0.1:3425`, and Python 3 (stdlib only, 0 third-party dependencies).
 
 ### 1. Clone, provision role groups, and verify
 
 ```bash
 git clone https://github.com/zhubaodian1027/commlaude.git && cd commlaude
 ./setup-magpie.sh          # creates the 7 group/role-* routing groups (saves rollback snapshot first)
-./bin/orchestra-verify     # static check for portable skill, agents, permissions & syntax
+./bin/orchestra-verify     # static check for commlaude, commlaude-agy, agents, permissions & syntax
 ```
 
 Expected verification output:
 
 ```text
-OK: 31 required files, portable skill, agent routing, tool restrictions, and script syntax verified.
+OK: 34 required files, portable skill, agent routing, tool restrictions, and script syntax verified.
 Portable skill: <repo>/skills/commlaude/SKILL.md
 MCP server: <repo>/bin/commlaude-mcp
 Isolated config: <repo>/.claude
@@ -129,8 +157,9 @@ Add `bin/commlaude-mcp` to your host agent's MCP config (e.g. Antigravity `~/.ge
 Symlink [`skills/commlaude`](./skills/commlaude/SKILL.md) into your host agent's skills directory:
 
 ```bash
-# Antigravity
+# Antigravity (standard MCP mode + optional zero-MCP native Gemini mode commlaude-agy)
 ln -sfn /path/to/commlaude/skills/commlaude ~/.gemini/config/skills/commlaude
+ln -sfn /path/to/commlaude/skills/commlaude-agy ~/.gemini/config/skills/commlaude-agy
 
 # Or Claude Code / Cursor / any Agent Skills host
 ln -sfn /path/to/commlaude/skills/commlaude ~/.claude/skills/commlaude
@@ -173,16 +202,16 @@ Safety checks built into `setup-magpie.sh`:
 
 All five specialist tools run concurrently (supporting parallel waves), accept `cwd`, `session_id` (`--resume`), and `background: true`, persist per-job logs under `logs/jobs/`, and enforce strict CLI-level tool boundaries:
 
-| MCP Tool | Underlying Agent & Route | Tool Boundary & Usage |
+| MCP Tool | Underlying Agent, Default Harness & Route | Tool Boundary & Usage |
 | --- | --- | --- |
-| `ask_astra` | `astra-architect` (`group/role-architect`, default `effort=xhigh`) | Strictly read-only (`Edit/Write/MultiEdit/NotebookEdit/Bash` disallowed); supports `mode="architecture" \| "diagnosis" \| "critique"`, `effort="low" \| "medium" \| "high" \| "xhigh" \| "max"`, and `background: true` |
-| `run_supervisor` | `kimi-supervisor` (`group/role-supervisor`) | Read-only + safe `Bash`; defaults to `mode="REVIEW"`, supports `mode="DECOMPOSE"` and `background: true` |
-| `run_worker` | `worker` (`group/role-worker-code`) | `mode="execution"` or read-only `mode="scout"`; optional `worktree: true`, `background: true` |
-| `run_smart_worker` | `smart-worker` (`group/role-smart-worker`, `effort=high`) | Deep reading, synthesis & writing; optional `worktree: true`, `background: true` |
-| `run_critic` | `critic` (`group/role-critic`, default `effort=high`) | Read-only + Web + read-only/ephemeral `Bash` (`Edit/Write/MultiEdit/NotebookEdit` disallowed); supports `mode="post_audit" \| "pre_scout"`, `effort="low" \| "medium" \| "high" \| "xhigh" \| "max"`, and `background: true` |
+| `ask_astra` | `astra-architect` (**Codex CLI** default, `group/role-architect`, default `effort=xhigh`) | Kernel read-only sandbox + Web (`--sandbox read-only` under Codex; `Edit/Write/MultiEdit/NotebookEdit/Bash` disallowed under Claude); supports `mode="architecture" \| "diagnosis" \| "critique"`, `effort="low" \| "medium" \| "high" \| "xhigh" \| "max"`, `harness`, and `background: true` |
+| `run_supervisor` | `reviewer` (**Codex CLI** default, `group/role-supervisor`) | Kernel read-only sandbox + safe verification; defaults to `mode="REVIEW"`, supports `mode="DECOMPOSE"`, `effort`, `harness`, and `background: true` |
+| `run_worker` | `worker` (**Claude Code** default, `group/role-worker-code`) | `mode="execution"` or read-only `mode="scout"`; optional `harness="codex"`, `worktree: true`, `background: true` |
+| `run_smart_worker` | `smart-worker` (**Codex CLI** default, `group/role-smart-worker`, default `effort=high`) | Deep reading, synthesis & writing (`--sandbox workspace-write`; pass `harness="claude"` when mid-run local PNG reading is needed); optional `effort`, `worktree: true`, `background: true` |
+| `run_critic` | `critic` (**Codex CLI** default, `group/role-critic`, default `effort=high`) | Kernel read-only sandbox + Web + inline ephemeral `Bash` counterexamples; supports `mode="post_audit" \| "pre_scout"`, `effort="low" \| "medium" \| "high" \| "xhigh" \| "max"`, `harness`, and `background: true` |
 | `check_job` / `cancel_job` / `bin/commlaude-wait` | Local MCP job registry (`logs/jobs/`) | `bin/commlaude-wait` blocks on 1+ background `job_id`s (`--all`/`--any`) as a host background command so Antigravity wakes the main chat on completion with zero LLM polling; `check_job` inspects/polls any job (`wait_seconds` `0..120`, or omit `job_id` to list recent jobs); `cancel_job` terminates a running job's process group |
 
-Optional MCP env vars: `COMMLAUDE_MCP_TIMEOUT` (default `600`), `COMMLAUDE_MCP_PERMISSION_MODE` (default `auto`, writable workers only), `COMMLAUDE_LOG_DIR` (default `<repo>/logs/jobs`). Periodically prune old job logs and isolated `.claude/projects/` session histories with `./bin/orchestra-gc --dry-run` (default `--days 7 --keep-jobs 30`, preserving active jobs and `memory/`).
+Optional MCP env vars: `COMMLAUDE_HARNESS` (global `codex` / `claude` override), `COMMLAUDE_HARNESS_<TOOL>` (per-tool override, e.g. `COMMLAUDE_HARNESS_RUN_WORKER=codex`), `COMMLAUDE_MCP_TIMEOUT` (default `600`), `COMMLAUDE_MCP_PERMISSION_MODE` (default `auto`, writable Claude workers only), `COMMLAUDE_LOG_DIR` (default `<repo>/logs/jobs`). Isolated Codex state lives under `.codex/` via `CODEX_HOME` (never touching `~/.codex/`). Periodically prune old job logs and isolated `.claude/projects/` session histories with `./bin/orchestra-gc --dry-run` (default `--days 7 --keep-jobs 30`, preserving active jobs and `memory/`).
 
 ### Seven Orchestration Workflows (Pick the Lightest Fit)
 
@@ -195,7 +224,7 @@ Defined in [`skills/commlaude/SKILL.md`](./skills/commlaude/SKILL.md) (with 1-to
 | **Direct Worker** | `run_worker` | `/worker` | Clear single-packet edits, bug fixes, tests, docs, or read-only scouting | `mode="execution"` or read-only `mode="scout"`; no independent review |
 | **Parallel Smart Worker** | `run_smart_worker` (parallel waves) | `/smarter` | Deep paper reading, literature synthesis, research writing, batch analysis | Disjoint `allowed_files`; optional `run_critic` companion (isolated from `ask_astra`) |
 | **Research Critic** | `run_critic` | `/critic` | Adversarial research critique, cross-disciplinary pre-scout, or `smart-worker` audit | Unfiltered primary paths; read-only + Web + ephemeral `Bash`; `VERIFIED_DEFECT` vs `UNVERIFIED_LEAD` |
-| **Fast Delegate** | `run_supervisor` + `run_worker` / `run_smart_worker` | `/kimi` | Well-defined feature implementation, scoped refactors, multi-file fixes | Skips architecture gate; keeps independent test execution & review (max 2 rounds) |
+| **Fast Delegate** | `run_supervisor` + `run_worker` / `run_smart_worker` | `/fast-delegate` | Well-defined feature implementation, scoped refactors, multi-file fixes | Skips architecture gate; keeps independent test execution & review (max 2 rounds) |
 | **Full Orchestra** | `ask_astra` → `run_supervisor` ↔ `run_worker` / `run_smart_worker` | `/commlaude` | Ambiguous features, large refactors, research-to-code work | **Human must approve blueprint before edits**; max 2 revision rounds per packet |
 
 #### Research Companion Loop (`smarter ↔ critic`, Strictly Isolated from `astra`)
@@ -218,7 +247,7 @@ Routine `smarter` runs stay single-hop (**Tier 0**). High-value drafts attach `c
              KILL_CANDIDATE             → circuit-breaker stop; present evidence to human (or fresh ask_astra)
 ```
 
-Multi-step engineering runs (`kimi` / `commlaude`) persist auditable artifacts in the target project's `.orchestra/` directory:
+Multi-step engineering runs (`fast-delegate` / `commlaude`) persist auditable artifacts in the target project's `.orchestra/` directory:
 
 ```text
 <project>/.orchestra/<YYYYMMDD-HHMMSS>-<slug>/
@@ -255,7 +284,7 @@ All agents, skills, and commands bind exclusively to these **7 semantic routing 
 
 ## Standalone CLI (Optional)
 
-When you prefer a pure terminal session without an external Skill/MCP host, the same isolated Claude Code runtime can also be launched directly as a standalone CLI using `group/role-communicator` as L1 and the 7 inlined slash commands (`/astra`, `/reviewer`, `/worker`, `/smarter`, `/critic`, `/kimi`, `/commlaude`):
+When you prefer a pure terminal session without an external Skill/MCP host, the same isolated Claude Code runtime can also be launched directly as a standalone CLI using `group/role-communicator` as L1 and the 7 inlined slash commands (`/astra`, `/reviewer`, `/worker`, `/smarter`, `/critic`, `/fast-delegate`, `/commlaude`):
 
 ```bash
 ./bin/claude-orchestra

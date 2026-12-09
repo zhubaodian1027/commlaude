@@ -96,7 +96,7 @@ Rules:
 
 ## `04-review.md`
 
-Append one section per review round; never overwrite earlier review evidence. Each round starts with the single verdict line matching `kimi-supervisor.md`:
+Append one section per review round; never overwrite earlier review evidence. Each round starts with the single verdict line matching `reviewer.md`:
 
 ```markdown
 # Review Round <N>

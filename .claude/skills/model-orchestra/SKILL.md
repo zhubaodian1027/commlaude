@@ -1,6 +1,6 @@
 ---
 name: model-orchestra
-description: Full four-tier multi-model orchestration workflow (Neon Hub, Astra Architect, Kimi Supervisor, Worker) for complex features, major refactors, and research-to-code tasks requiring explicit architecture approval, execution, and independent review. (Slash command /commlaude already inlines this workflow; do not re-invoke this skill when /commlaude is active.)
+description: Full four-tier multi-model orchestration workflow (Neon Hub, Astra Architect, Reviewer, Worker) for complex features, major refactors, and research-to-code tasks requiring explicit architecture approval, execution, and independent review. (Slash command /commlaude already inlines this workflow; do not re-invoke this skill when /commlaude is active.)
 ---
 
 # Model Orchestra
@@ -31,9 +31,9 @@ Ask the user to select an option or adjust constraints and wait. Record the deci
 
 ## Phase 4 — Decompose
 
-Invoke `kimi-supervisor` with `MODE: DECOMPOSE`, the run path, and the approved decision. Save its response as `02-tasks.json` without Markdown fences.
+Invoke `reviewer` with `MODE: DECOMPOSE`, the run path, and the approved decision. Save its response as `02-tasks.json` without Markdown fences.
 
-Before execution, verify unique IDs, valid assignees, acyclic dependencies, concrete verification commands, and disjoint `allowed_files` for tasks in the same wave. Return the graph to Kimi once for correction if these invariants fail.
+Before execution, verify unique IDs, valid assignees, acyclic dependencies, concrete verification commands, and disjoint `allowed_files` for tasks in the same wave. Return the graph to Reviewer once for correction if these invariants fail.
 
 ## Phase 5 — Execute in Waves
 
@@ -43,10 +43,10 @@ Workers may modify only their `allowed_files`. Use `isolation: "worktree"` when 
 
 ## Phase 6 — Independent Review
 
-Invoke `kimi-supervisor` with `MODE: REVIEW`, the run path, acceptance criteria, and the relevant diff/evidence under a **fresh-eyes, anti-anchoring brief** (omit author self-justifications so Kimi evaluates the diff directly). Append each review to `04-review.md`.
+Invoke `reviewer` with `MODE: REVIEW`, the run path, acceptance criteria, and the relevant diff/evidence under a **fresh-eyes, anti-anchoring brief** (omit author self-justifications so Reviewer evaluates the diff directly). Append each review to `04-review.md`.
 
 - `PASS`: continue to Phase 7 only after all acceptance criteria and tests are verified.
-- `REVISE`: dispatch only affected workers with Kimi's exact findings. Prioritize blocking findings (`likelihood * severity >= 12`, `severity >= 8`, or a direct requirement miss; treat minor nits as non-blocking) and require workers to **verify each finding against actual code before editing**, then re-review.
+- `REVISE`: dispatch only affected workers with Reviewer's exact findings. Prioritize blocking findings (`likelihood * severity >= 12`, `severity >= 8`, or a direct requirement miss; treat minor nits as non-blocking) and require workers to **verify each finding against actual code before editing**, then re-review.
 - Allow at most **two revision rounds per task packet**.
 - `ESCALATE_TO_ASTRA`, or failure after round two: invoke `astra-architect` once as a **fresh session** (`READ-ONLY CONSULTATION`, `MODE: DIAGNOSIS`; no stale session reuse) with minimal reproduction, review evidence, and failure trace for a targeted re-plan. Record the new plan and resume decomposition where appropriate.
 - Pause for user approval before a second architectural escalation or any scope expansion.
@@ -55,4 +55,4 @@ Invoke `kimi-supervisor` with `MODE: REVIEW`, the run path, acceptance criteria,
 
 Optionally run `"$ORCHESTRA_ROOT/bin/orchestra-audit" --since <run_start_iso>` to verify actual upstream routing.
 
-Deliver a concise human report covering what changed, verification actually run, issues Kimi caught and how they were resolved, remaining risks, and the run artifact path. Distinguish requested role models from fallback models shown by the audit; never claim attribution that the log does not prove.
+Deliver a concise human report covering what changed, verification actually run, issues Reviewer caught and how they were resolved, remaining risks, and the run artifact path. Distinguish requested role models from fallback models shown by the audit; never claim attribution that the log does not prove.

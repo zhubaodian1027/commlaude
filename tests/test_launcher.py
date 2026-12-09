@@ -197,6 +197,79 @@ class LauncherTests(unittest.TestCase):
                     if path.is_symlink():
                         path.unlink()
 
+    def test_codex_launcher_isolation_and_config_bootstrap(self) -> None:
+        codex_launcher = ROOT / "bin/codex-orchestra"
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
+            temp = Path(directory)
+            capture = temp / "capture.txt"
+            fake_codex = temp / "codex"
+            isolated_home = temp / "codex-home"
+            fake_codex.write_text(
+                "#!/usr/bin/env bash\n"
+                "{\n"
+                "  printf 'codex_home=%s\\n' \"$CODEX_HOME\"\n"
+                "  printf 'root=%s\\n' \"$ORCHESTRA_ROOT\"\n"
+                "  printf 'openai_key=%s\\n' \"${OPENAI_API_KEY:-}\"\n"
+                "  printf 'openai_url=%s\\n' \"${OPENAI_BASE_URL:-}\"\n"
+                "  printf 'codex_key=%s\\n' \"${CODEX_API_KEY:-}\"\n"
+                "  printf 'arg=%s\\n' \"$@\"\n"
+                "} > \"$CAPTURE_PATH\"\n",
+                encoding="utf-8",
+            )
+            fake_codex.chmod(0o700)
+            env = os.environ.copy()
+            env.update(
+                CODEX_BIN=str(fake_codex),
+                ORCHESTRA_CODEX_HOME=str(isolated_home),
+                CAPTURE_PATH=str(capture),
+                OPENAI_API_KEY="should-be-unset",
+                OPENAI_BASE_URL="https://example.invalid/v1",
+                CODEX_API_KEY="should-be-unset",
+            )
+
+            result = subprocess.run(
+                [str(codex_launcher), "exec", "--version"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            lines = capture.read_text(encoding="utf-8").splitlines()
+            fields = {}
+            args = []
+            for line in lines:
+                k, v = line.split("=", 1)
+                if k == "arg":
+                    args.append(v)
+                else:
+                    fields[k] = v
+            self.assertEqual(fields["codex_home"], str(isolated_home))
+            self.assertEqual(fields["root"], str(ROOT))
+            self.assertEqual(fields["openai_key"], "")
+            self.assertEqual(fields["openai_url"], "")
+            self.assertEqual(fields["codex_key"], "")
+            self.assertEqual(args, ["exec", "--version"])
+
+            cfg = (isolated_home / "config.toml").read_text(encoding="utf-8")
+            self.assertIn('model_provider = "magpie"', cfg)
+            self.assertIn('approval_policy = "never"', cfg)
+            self.assertIn('base_url = "http://127.0.0.1:3425/v1"', cfg)
+            self.assertIn('wire_api = "responses"', cfg)
+
+            import json
+
+            catalog = json.loads((isolated_home / "model_catalog.json").read_text(encoding="utf-8"))
+            slugs = {m["slug"] for m in catalog["models"]}
+            for expected in (
+                "group/role-architect",
+                "group/role-supervisor",
+                "group/role-worker-code",
+                "group/role-smart-worker",
+                "group/role-critic",
+            ):
+                self.assertIn(expected, slugs)
+
 
 if __name__ == "__main__":
     unittest.main()

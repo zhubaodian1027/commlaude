@@ -1,0 +1,260 @@
+#!/usr/bin/env bash
+# Start an isolated Codex CLI backed by the local Magpie gateway.
+set -euo pipefail
+
+BIN_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd -- "$BIN_DIR/.." && pwd)"
+
+if [[ -n "${CODEX_BIN:-}" ]]; then
+  CODEX_EXEC="$CODEX_BIN"
+elif [[ -x "/opt/homebrew/bin/codex" ]]; then
+  CODEX_EXEC="/opt/homebrew/bin/codex"
+elif command -v codex >/dev/null 2>&1; then
+  CODEX_EXEC="$(command -v codex)"
+else
+  printf 'Codex CLI not found; install @openai/codex or set CODEX_BIN.\n' >&2
+  exit 1
+fi
+
+if [[ ! -x "$CODEX_EXEC" ]]; then
+  printf 'Codex CLI not executable at %s; set CODEX_BIN to its executable.\n' "$CODEX_EXEC" >&2
+  exit 1
+fi
+
+export ORCHESTRA_ROOT="$ROOT"
+export CODEX_HOME="${ORCHESTRA_CODEX_HOME:-$ROOT/.codex}"
+MAGPIE_URL="${MAGPIE_BASE_URL:-http://127.0.0.1:3425}"
+MAGPIE_V1="${MAGPIE_URL%/}/v1"
+
+# Do not inherit external OpenAI/Codex API overrides that could bypass Magpie.
+unset OPENAI_API_KEY OPENAI_BASE_URL CODEX_API_KEY
+export NO_PROXY="127.0.0.1,localhost,::1${NO_PROXY:+,$NO_PROXY}"
+export no_proxy="127.0.0.1,localhost,::1${no_proxy:+,$no_proxy}"
+
+mkdir -p "$CODEX_HOME"
+chmod 700 "$CODEX_HOME" 2>/dev/null || true
+
+CATALOG_PATH="$CODEX_HOME/model_catalog.json"
+CONFIG_PATH="$CODEX_HOME/config.toml"
+
+# Atomically write isolated model catalog & config only when missing or drifted,
+# avoiding races across concurrent parallel subagent waves.
+write_if_changed() {
+  local dest="$1"
+  local content="$2"
+  local existing=""
+  if [[ -f "$dest" ]]; then
+    existing="$(cat "$dest" 2>/dev/null || true)"
+    if [[ "$existing" == "$content" ]]; then
+      return 0
+    fi
+  fi
+  local tmp
+  tmp="$(mktemp "$CODEX_HOME/.tmp.XXXXXX")"
+  chmod 600 "$tmp" 2>/dev/null || true
+  printf '%s\n' "$content" >"$tmp"
+  mv -f "$tmp" "$dest"
+}
+
+CATALOG_CONTENT="$(cat <<'JSON'
+{
+  "models": [
+    {
+      "slug": "group/role-architect",
+      "display_name": "role-architect",
+      "description": "commlaude L2 architect role routed via Magpie",
+      "default_reasoning_level": "xhigh",
+      "supported_reasoning_levels": [
+        {"effort": "low", "description": "low"},
+        {"effort": "medium", "description": "medium"},
+        {"effort": "high", "description": "high"},
+        {"effort": "xhigh", "description": "xhigh"},
+        {"effort": "max", "description": "max"}
+      ],
+      "shell_type": "shell_command",
+      "visibility": "list",
+      "supported_in_api": true,
+      "priority": 1,
+      "base_instructions": "You are a technical specialist operating inside commlaude. Use shell commands for read-only inspection and follow the developer instructions and user prompt strictly.",
+      "supports_reasoning_summaries": false,
+      "support_verbosity": false,
+      "truncation_policy": {"mode": "tokens", "limit": 10000},
+      "supports_parallel_tool_calls": true,
+      "context_window": 500000,
+      "effective_context_window_percent": 95,
+      "apply_patch_tool_type": "freeform",
+      "web_search_tool_type": "text",
+      "input_modalities": ["text", "image"],
+      "experimental_supported_tools": []
+    },
+    {
+      "slug": "group/role-supervisor",
+      "display_name": "role-supervisor",
+      "description": "commlaude L3 supervisor and reviewer role routed via Magpie",
+      "default_reasoning_level": "high",
+      "supported_reasoning_levels": [
+        {"effort": "low", "description": "low"},
+        {"effort": "medium", "description": "medium"},
+        {"effort": "high", "description": "high"},
+        {"effort": "xhigh", "description": "xhigh"},
+        {"effort": "max", "description": "max"}
+      ],
+      "shell_type": "shell_command",
+      "visibility": "list",
+      "supported_in_api": true,
+      "priority": 2,
+      "base_instructions": "You are a technical supervisor and reviewer operating inside commlaude. Use shell commands for read-only inspection and test verification, and follow the developer instructions strictly.",
+      "supports_reasoning_summaries": false,
+      "support_verbosity": false,
+      "truncation_policy": {"mode": "tokens", "limit": 10000},
+      "supports_parallel_tool_calls": true,
+      "context_window": 500000,
+      "effective_context_window_percent": 95,
+      "apply_patch_tool_type": "freeform",
+      "web_search_tool_type": "text",
+      "input_modalities": ["text", "image"],
+      "experimental_supported_tools": []
+    },
+    {
+      "slug": "group/role-worker-code",
+      "display_name": "role-worker-code",
+      "description": "commlaude L4a coding worker role routed via Magpie",
+      "default_reasoning_level": "medium",
+      "supported_reasoning_levels": [
+        {"effort": "low", "description": "low"},
+        {"effort": "medium", "description": "medium"},
+        {"effort": "high", "description": "high"},
+        {"effort": "xhigh", "description": "xhigh"},
+        {"effort": "max", "description": "max"}
+      ],
+      "shell_type": "shell_command",
+      "visibility": "list",
+      "supported_in_api": true,
+      "priority": 3,
+      "base_instructions": "You are a scoped execution worker operating inside commlaude. Use shell commands to inspect files and run verification tests, and use apply_patch for file edits. Follow the developer instructions strictly.",
+      "supports_reasoning_summaries": false,
+      "support_verbosity": false,
+      "truncation_policy": {"mode": "tokens", "limit": 10000},
+      "supports_parallel_tool_calls": true,
+      "context_window": 500000,
+      "effective_context_window_percent": 95,
+      "apply_patch_tool_type": "freeform",
+      "web_search_tool_type": "text",
+      "input_modalities": ["text", "image"],
+      "experimental_supported_tools": []
+    },
+    {
+      "slug": "group/role-smart-worker",
+      "display_name": "role-smart-worker",
+      "description": "commlaude L4b deep research and synthesis worker role routed via Magpie",
+      "default_reasoning_level": "high",
+      "supported_reasoning_levels": [
+        {"effort": "low", "description": "low"},
+        {"effort": "medium", "description": "medium"},
+        {"effort": "high", "description": "high"},
+        {"effort": "xhigh", "description": "xhigh"},
+        {"effort": "max", "description": "max"}
+      ],
+      "shell_type": "shell_command",
+      "visibility": "list",
+      "supported_in_api": true,
+      "priority": 4,
+      "base_instructions": "You are a high-reasoning research and writing worker operating inside commlaude. Use shell commands to inspect primary sources and apply_patch to create or update deliverables. Follow the developer instructions strictly.",
+      "supports_reasoning_summaries": false,
+      "support_verbosity": false,
+      "truncation_policy": {"mode": "tokens", "limit": 10000},
+      "supports_parallel_tool_calls": true,
+      "context_window": 500000,
+      "effective_context_window_percent": 95,
+      "apply_patch_tool_type": "freeform",
+      "web_search_tool_type": "text",
+      "input_modalities": ["text", "image"],
+      "experimental_supported_tools": []
+    },
+    {
+      "slug": "group/role-critic",
+      "display_name": "role-critic",
+      "description": "commlaude L4c adversarial research critic role routed via Magpie",
+      "default_reasoning_level": "high",
+      "supported_reasoning_levels": [
+        {"effort": "low", "description": "low"},
+        {"effort": "medium", "description": "medium"},
+        {"effort": "high", "description": "high"},
+        {"effort": "xhigh", "description": "xhigh"},
+        {"effort": "max", "description": "max"}
+      ],
+      "shell_type": "shell_command",
+      "visibility": "list",
+      "supported_in_api": true,
+      "priority": 5,
+      "base_instructions": "You are an adversarial research critic operating inside commlaude. Use read-only shell commands and ephemeral inline scripts to verify evidence and construct counterexamples without modifying files. Follow the developer instructions strictly.",
+      "supports_reasoning_summaries": false,
+      "support_verbosity": false,
+      "truncation_policy": {"mode": "tokens", "limit": 10000},
+      "supports_parallel_tool_calls": true,
+      "context_window": 500000,
+      "effective_context_window_percent": 95,
+      "apply_patch_tool_type": "freeform",
+      "web_search_tool_type": "text",
+      "input_modalities": ["text", "image"],
+      "experimental_supported_tools": []
+    },
+    {
+      "slug": "group/role-communicator",
+      "display_name": "role-communicator",
+      "description": "commlaude L1 communicator role routed via Magpie",
+      "default_reasoning_level": "medium",
+      "supported_reasoning_levels": [
+        {"effort": "low", "description": "low"},
+        {"effort": "medium", "description": "medium"},
+        {"effort": "high", "description": "high"},
+        {"effort": "xhigh", "description": "xhigh"},
+        {"effort": "max", "description": "max"}
+      ],
+      "shell_type": "shell_command",
+      "visibility": "list",
+      "supported_in_api": true,
+      "priority": 6,
+      "base_instructions": "You are the L1 communicator operating inside commlaude. Follow the developer instructions and user prompt strictly.",
+      "supports_reasoning_summaries": false,
+      "support_verbosity": false,
+      "truncation_policy": {"mode": "tokens", "limit": 10000},
+      "supports_parallel_tool_calls": true,
+      "context_window": 500000,
+      "effective_context_window_percent": 95,
+      "apply_patch_tool_type": "freeform",
+      "web_search_tool_type": "text",
+      "input_modalities": ["text", "image"],
+      "experimental_supported_tools": []
+    }
+  ]
+}
+JSON
+)"
+
+# Escape backslashes and double quotes for TOML basic strings.
+toml_escape() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  printf '%s' "$s"
+}
+
+CONFIG_CONTENT="$(cat <<TOML
+model_provider = "magpie"
+approval_policy = "never"
+model_catalog_json = "$(toml_escape "$CATALOG_PATH")"
+
+[model_providers.magpie]
+name = "magpie"
+base_url = "$(toml_escape "$MAGPIE_V1")"
+wire_api = "responses"
+experimental_bearer_token = "magpie-local"
+http_headers = { "x-openai-actor-authorization" = "magpie" }
+TOML
+)"
+
+write_if_changed "$CATALOG_PATH" "$CATALOG_CONTENT"
+write_if_changed "$CONFIG_PATH" "$CONFIG_CONTENT"
+
+exec "$CODEX_EXEC" "$@"

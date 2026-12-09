@@ -12,7 +12,7 @@ Use `critic` (bound to `group/role-critic`) for standalone adversarial research 
 ## Hard Guardrails
 
 - **Never** modify production or deliverable files yourself or ask `critic` to rewrite reports.
-- **Never** invoke `astra-architect`, `kimi-supervisor`, or `worker` inside this workflow.
+- **Never** invoke `astra-architect`, `reviewer`, or `worker` inside this workflow.
 - **Never** create `.orchestra/` scaffolding.
 - **Bounded loop**: never auto-loop `smart-worker` ↔ `critic` beyond **1 bounded post-audit round** without explicit human approval.
 

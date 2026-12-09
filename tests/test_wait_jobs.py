@@ -84,7 +84,7 @@ class WaitJobsTests(unittest.TestCase):
             _make_fake_launcher(fast, sleep_sec=0.1, body_text="Special path OK", session_id="sess-sp")
 
             with mock.patch.object(mcp_server, "LAUNCHER", fast), mock.patch.dict(
-                os.environ, {"COMMLAUDE_LOG_DIR": str(log_dir)}, clear=False
+                os.environ, {"COMMLAUDE_LOG_DIR": str(log_dir), "COMMLAUDE_HARNESS": "claude"}, clear=False
             ):
                 res = mcp_server.execute_tool(
                     "run_smart_worker",
@@ -121,7 +121,7 @@ class WaitJobsTests(unittest.TestCase):
             _make_fake_launcher(fast, sleep_sec=0.1, body_text="Alpha result", session_id="sess-alpha")
             _make_fake_launcher(slow, sleep_sec=0.35, body_text="Beta result", session_id="sess-beta")
 
-            with mock.patch.dict(os.environ, {"COMMLAUDE_LOG_DIR": str(log_dir)}, clear=False):
+            with mock.patch.dict(os.environ, {"COMMLAUDE_LOG_DIR": str(log_dir), "COMMLAUDE_HARNESS": "claude"}, clear=False):
                 with mock.patch.object(mcp_server, "LAUNCHER", fast):
                     res1 = mcp_server.execute_tool(
                         "run_smart_worker",

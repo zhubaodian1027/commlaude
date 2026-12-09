@@ -2,19 +2,20 @@
 
 # commlaude
 
-**Communication-First 多模型编排 Skill——将跨宿主 [`skills/commlaude/SKILL.md`](./skills/commlaude/SKILL.md) 与本地 stdio MCP（`bin/commlaude-mcp`）直接接入 Antigravity、Cursor、Codex、Claude Code 或任意 Agent 宿主，同时也提供独立的命令行启动方式。**
+**Communication-First 多模型编排 Skill——提供「多模型双 Harness MCP 版（[`commlaude`](./skills/commlaude/SKILL.md)）」与「零依赖纯 Antigravity 原生子代理版（[`commlaude-agy`](./skills/commlaude-agy/SKILL.md)）」两种开箱模式，一套方法论覆盖 Antigravity、Cursor、Codex、Claude Code 或任意 Agent 宿主，同时保留独立命令行渠道。**
 
-让你最顺手的 Agent 稳坐 L1 沟通中枢，将只读架构规划、独立代码审查、快速编码、并行深度研究与批判性研究复核交给底层 5 个隔离 Claude Code 子代理和 7 个 Magpie `group/role-*` 语义路由组——零侵入全局 `~/.claude/` 与原有 Magpie 绑定。
+让你最顺手的 Agent 稳坐 L1 沟通中枢，把只读架构规划、独立代码审查、快速编码、并行深度研究与批判性研究复核交给 L2–L4 专家角色：既可通过本地 stdio MCP（`bin/commlaude-mcp`）调度隔离的 **Codex CLI + Claude Code** 子代理与 7 个 Magpie `group/role-*` 语义路由组（零侵入 `~/.claude/` 与 `~/.codex/`），也可以在 Antigravity 中直接启用 **`commlaude-agy`**，**无需 Magpie、无需 MCP、无需外挂 CLI**，全部由 Antigravity 原生 Gemini 子代理跑完完整 7 档工作流。
 
 [![GitHub Stars](https://img.shields.io/github/stars/zhubaodian1027/commlaude?style=flat)](https://github.com/zhubaodian1027/commlaude/stargazers)
 ![Agent Skill + MCP](https://img.shields.io/badge/Agent%20Skill%20%2B%20MCP-7c3aed?style=flat)
-![Claude Code CLI](https://img.shields.io/badge/命令行渠道-Claude%20Code-111827?style=flat)
+![Codex + Claude Dual Harness](https://img.shields.io/badge/MCP%20Harness-Codex%20%2B%20Claude-111827?style=flat)
+![Antigravity Native](https://img.shields.io/badge/Zero--MCP%20Mode-commlaude--agy-0ea5e9?style=flat)
 ![Dependencies](https://img.shields.io/badge/Python-仅标准库-2563eb?style=flat)
 ![Isolation](https://img.shields.io/badge/配置边界-目录完全隔离-059669?style=flat)
 
 [English](./README.md) · **简体中文**
 
-[60 秒上手（Skill + MCP）](#60-秒极速上手skill--mcp) · [为什么做这个](#为什么选择-commlaude) · [七档位工作流与 MCP 工具](#七档位工作流与-mcp-工具) · [架构与角色组](#架构与语义角色组) · [独立命令行模式（可选）](#独立命令行模式可选) · [验证与审计](#验证与模型归因审计) · [卸载回滚](#撤回--卸载)
+[10 秒上手（纯 Antigravity `commlaude-agy`）](#10-秒极速上手纯-antigravity-原生版-commlaude-agy零-mcp--零-magpie) · [60 秒上手（多模型 MCP）](#60-秒极速上手多模型-skill--mcp) · [为什么做这个](#为什么选择-commlaude) · [七档位工作流与 MCP 工具](#七档位工作流与-mcp-工具) · [架构与角色组](#架构与语义角色组) · [独立命令行模式（可选）](#独立命令行模式可选) · [验证与审计](#验证与模型归因审计) · [卸载回滚](#撤回--卸载)
 
 </div>
 
@@ -24,13 +25,19 @@
 flowchart TB
     U["用户<br/>意图对齐与架构审批"] <--> L1["L1 沟通中枢（Skill + MCP）<br/>Antigravity · Cursor · Codex · 任意 Agent 宿主<br/>（或通过 bin/claude-orchestra 命令行启动）"]
 
-    L1 -- "skills/commlaude/SKILL.md → bin/commlaude-mcp" --> MCP["本地 Stdio MCP Server<br/>隔离 Claude Code 子代理底座 + Magpie 语义路由"]
+    L1 -- "模式 1 · commlaude → bin/commlaude-mcp" --> MCP["本地 Stdio MCP Server<br/>Codex CLI + Claude Code 双隔离底座 + Magpie 语义路由"]
+    L1 -. "模式 2 · commlaude-agy（零 MCP / 零 Magpie）" .-> AGY["Antigravity 原生子代理<br/>define_subagent / invoke_subagent（Model=inherit）<br/>复用同一套 5 角色真源与 7 档工作流"]
 
-    MCP --> L2["L2 架构师 · ask_astra (严格只读 + 联网)<br/>group/role-architect<br/>第一性原理 vs 务实双方案蓝图"]
-    MCP --> L3["L3 拆解与审查 · run_supervisor (只读 + 测试)<br/>group/role-supervisor<br/>原子任务图 · 独立运行测试与代码审查"]
-    MCP --> L4a["L4a 快速 Worker · run_worker (读写/侦察)<br/>group/role-worker-code<br/>限定范围编码 · 测试 · 文档 · 侦察"]
-    MCP --> L4b["L4b 深度 Smart Worker · run_smart_worker (读写/联网)<br/>group/role-smart-worker<br/>批量论文精读 · 文献综述 · 创造性写作"]
-    MCP --> L4c["L4c 研究批评家 Critic · run_critic (只读/联网/Bash)<br/>group/role-critic<br/>前置扩词线索 · 假设证伪 · 数值反例"]
+    MCP --> L2["L2 架构师 · ask_astra / astra-architect (严格只读 + 联网)<br/>group/role-architect<br/>第一性原理 vs 务实双方案蓝图"]
+    MCP --> L3["L3 拆解与审查 · run_supervisor / reviewer (只读 + 测试)<br/>group/role-supervisor<br/>原子任务图 · 独立运行测试与代码审查"]
+    MCP --> L4a["L4a 快速 Worker · run_worker / worker (读写/侦察)<br/>group/role-worker-code<br/>限定范围编码 · 测试 · 文档 · 侦察"]
+    MCP --> L4b["L4b 深度 Smart Worker · run_smart_worker / smart-worker (读写/联网)<br/>group/role-smart-worker<br/>批量论文精读 · 文献综述 · 创造性写作"]
+    MCP --> L4c["L4c 研究批评家 Critic · run_critic / critic (只读/联网/Bash)<br/>group/role-critic<br/>前置扩词线索 · 假设证伪 · 数值反例"]
+    AGY -.-> L2
+    AGY -.-> L3
+    AGY -.-> L4a
+    AGY -.-> L4b
+    AGY -.-> L4c
 
     AM["Auto Mode 与轻量辅助请求"] -. "独立旁路锁定 (stays=off)" .-> L5["group/role-auto-mode<br/>低延迟无状态权限与杂活判定"]
 ```
@@ -49,7 +56,9 @@ $ ./bin/orchestra-audit --since '2026-11-23T00:00:00Z'
 ```
 
 > [!NOTE]
-> `commlaude` 以标准跨宿主 [`skills/commlaude/SKILL.md`](./skills/commlaude/SKILL.md) + 零依赖本地 stdio MCP（[`bin/commlaude-mcp`](./bin/commlaude-mcp)）的形式提供，同时也保留独立的命令行启动方式；底层所有专家子代理、配置与会话记录都通过 `CLAUDE_CONFIG_DIR` 严格隔离在本仓库目录内，**不会修改全局 `~/.claude/`，也不会改动你原有的 Magpie 主模型、tier 或 subagent 绑定**。
+> `commlaude` 在同一仓库内提供两种并列模式（共享同一份 `.claude/agents/*.md` 角色真源与 7 档工作流，零维护漂移）：
+> - **多模型 MCP 版（[`skills/commlaude/SKILL.md`](./skills/commlaude/SKILL.md) + [`bin/commlaude-mcp`](./bin/commlaude-mcp)）**：通过隔离的 `.codex/`（`CODEX_HOME`）与 `.claude/`（`CLAUDE_CONFIG_DIR`）调度 **Codex CLI + Claude Code** 子代理与 Magpie `group/role-*` 路由，**绝不修改全局 `~/.claude/`、`~/.codex/` 或你原有的 Magpie 绑定**。
+> - **纯 Antigravity 原生版（[`skills/commlaude-agy/SKILL.md`](./skills/commlaude-agy/SKILL.md)）**：**零 MCP、零 Magpie、零外挂 CLI 依赖**，全部通过 Antigravity 原生 `define_subagent` / `invoke_subagent`（默认 `Model="inherit"`）与原生事件唤醒运行。
 
 ---
 
@@ -88,22 +97,41 @@ $ ./bin/orchestra-audit --since '2026-11-23T00:00:00Z'
 
 ---
 
-## 60 秒极速上手（Skill + MCP）
+## 10 秒极速上手：纯 Antigravity 原生版 `commlaude-agy`（零 MCP / 零 Magpie）
 
-**前置条件**：macOS / 类 Unix、Claude Code CLI（默认 `/opt/homebrew/bin/claude`，可用 `CLAUDE_BIN` 指定，作为底层隔离专家运行时）、本机运行中的 Magpie 网关（默认 `http://127.0.0.1:3425`，或任意支持分组路由的 Anthropic 兼容本地网关）、Python 3（仅标准库，0 第三方依赖）。
+如果你使用 **Antigravity**，只想直接用上这套 L1–L4 角色分工与 7 档工作流，**不想装 Magpie、不想配 MCP、也不想装 Codex / Claude CLI**，直接克隆并软链两个 Skill 目录即可：
+
+```bash
+git clone https://github.com/zhubaodian1027/commlaude.git && cd commlaude
+ln -sfn "$(pwd)/skills/commlaude" ~/.gemini/config/skills/commlaude
+ln -sfn "$(pwd)/skills/commlaude-agy" ~/.gemini/config/skills/commlaude-agy
+```
+
+新开 Antigravity 会话后直接喊 **`commlaude-agy`** 即可（例如*“用 commlaude-agy 的 astra 对比两套架构方案”*、*“用 commlaude-agy 的 smarter+critic 精读这 3 篇论文”*）：
+- **零 MCP 调用**：强制禁调 `ask_astra` / `run_*` / `check_job` / `commlaude-wait`，所有子代理默认 `Model="inherit"` 跟随主对话 Gemini 模型，并强制 `EnableMCPTools: false`、`EnableSubagentTools: false`；
+- **零轮询唤醒**：并发波次走原生 `invoke_subagent` + 事件自动唤醒，同话题追问 / `Verify-or-Rebut` 1 轮修订用 `send_message` 续聊原 `conversationId`；
+- **完整规则手册**：见 [`skills/commlaude-agy/SKILL.md`](./skills/commlaude-agy/SKILL.md) 与 [`skills/commlaude/references/antigravity-native.md`](./skills/commlaude/references/antigravity-native.md)。
+
+---
+
+## 60 秒极速上手（多模型 Skill + MCP）
+
+如果你希望不同角色路由到不同厂商的顶尖模型（例如 GPT 跑架构/审查/深研/批评家 + Grok/DeepSeek 跑快工），按下面 4 步启用多模型双 Harness MCP 模式：
+
+**前置条件**：macOS / 类 Unix、Codex CLI（`/opt/homebrew/bin/codex` 或 `CODEX_BIN`，GPT 角色默认 Harness）和/或 Claude Code CLI（`/opt/homebrew/bin/claude` 或 `CLAUDE_BIN`，`run_worker` 默认 Harness）、本机运行中的 Magpie 网关（默认 `http://127.0.0.1:3425`）、Python 3（仅标准库，0 第三方依赖）。
 
 ### 1. 克隆仓库、初始化路由组并静态校验
 
 ```bash
 git clone https://github.com/zhubaodian1027/commlaude.git && cd commlaude
 ./setup-magpie.sh          # 创建 7 个 group/role-* 路由组（首次运行自动保存 Magpie 回滚快照）
-./bin/orchestra-verify     # 校验跨宿主 Skill、子代理路由、权限边界与脚本语法
+./bin/orchestra-verify     # 校验跨宿主 Skill、commlaude-agy、子代理路由、权限边界与脚本语法
 ```
 
 正常校验输出：
 
 ```text
-OK: 31 required files, portable skill, agent routing, tool restrictions, and script syntax verified.
+OK: 34 required files, portable skill, agent routing, tool restrictions, and script syntax verified.
 Portable skill: <repo>/skills/commlaude/SKILL.md
 MCP server: <repo>/bin/commlaude-mcp
 Isolated config: <repo>/.claude
@@ -129,8 +157,9 @@ Live Magpie routing is checked separately by scripts/routing_smoke_test.sh.
 将 [`skills/commlaude`](./skills/commlaude/SKILL.md) 软链进对应 Agent 的 skills 目录：
 
 ```bash
-# Antigravity
+# Antigravity（标准 MCP 编排 + 可选纯原生 Gemini 子代理版 commlaude-agy）
 ln -sfn /path/to/commlaude/skills/commlaude ~/.gemini/config/skills/commlaude
+ln -sfn /path/to/commlaude/skills/commlaude-agy ~/.gemini/config/skills/commlaude-agy
 
 # 或 Claude Code / Cursor / 其他支持 Agent Skills 的宿主
 ln -sfn /path/to/commlaude/skills/commlaude ~/.claude/skills/commlaude
@@ -141,6 +170,9 @@ ln -sfn /path/to/commlaude/skills/commlaude ~/.claude/skills/commlaude
 ### 4. 直接在宿主对话中使用
 
 现在就可以在你的 L1 对话里直接点名调用——例如*“用 commlaude 的 astra 对比两套架构方案”*、*“用 commlaude 的 smarter 并行精读这 4 篇论文，再用 critic 做一轮 post-audit”*，或*“走完整 commlaude 流程重构这个模块”*。
+
+> [!TIP]
+> **纯 Antigravity 原生子代理模式（`commlaude-agy`，零 MCP `run_*` 调用）**：如果你在 Antigravity 里希望完整沿用这 7 档工作流与 L1–L4 角色约束，但所有子代理全部走 Antigravity 原生子代理（默认 `Model="inherit"`，跟随当前主对话 Gemini 模型，不走 Magpie / Codex / Claude MCP），直接点名 **`commlaude-agy`**（或在 `commlaude` 对话里说明“用原生子代理 / 不跑 run”）即可。详见 [`skills/commlaude-agy/SKILL.md`](./skills/commlaude-agy/SKILL.md) 与 [`skills/commlaude/references/antigravity-native.md`](./skills/commlaude/references/antigravity-native.md)。
 
 <details>
 <summary><strong>可选：通过环境变量自定义每个角色组的模型链</strong></summary>
@@ -173,16 +205,16 @@ ROLE_AUTO_MODE_MODELS="<primary>,<fallback>" \
 
 全部 5 个专家工具均支持多线程真并发波次、指定项目目录 `cwd`、通过 `session_id` 无缝 `--resume` 续传与 `background: true` 异步派发，自动将运行状态与日志持久化到 `logs/jobs/`，并在 CLI 层强制锁定权限边界：
 
-| MCP 工具 | 底层子代理与路由组 | 权限边界与用途 |
+| MCP 工具 | 底层子代理、默认 Harness 与路由组 | 权限边界与用途 |
 | --- | --- | --- |
-| `ask_astra` | `astra-architect`（`group/role-architect`，默认 `effort=xhigh`） | 严格只读（禁用 `Edit/Write/MultiEdit/NotebookEdit/Bash`）；支持 `mode="architecture" \| "diagnosis" \| "critique"`、`effort="low" \| "medium" \| "high" \| "xhigh" \| "max"` 与 `background: true` |
-| `run_supervisor` | `kimi-supervisor`（`group/role-supervisor`） | 只读 + 安全 `Bash` 验证；默认 `mode="REVIEW"`，支持 `mode="DECOMPOSE"` 与 `background: true` |
-| `run_worker` | `worker`（`group/role-worker-code`） | 支持 `mode="execution"` 或严格只读 `mode="scout"`，可选 `worktree: true`、`background: true` |
-| `run_smart_worker` | `smart-worker`（`group/role-smart-worker`，`effort=high`） | 批量论文精读、文献综述与深度写作，可选 `worktree: true`、`background: true` |
-| `run_critic` | `critic`（`group/role-critic`，默认 `effort=high`） | 只读 + 联网 + 只读/临时 `Bash`（禁用 `Edit/Write/MultiEdit/NotebookEdit`）；支持 `mode="post_audit" \| "pre_scout"`、`effort="low" \| "medium" \| "high" \| "xhigh" \| "max"` 与 `background: true` |
+| `ask_astra` | `astra-architect`（**Codex CLI** 默认，`group/role-architect`，默认 `effort=xhigh`） | OS 内核只读沙箱 + 联网（`--sandbox read-only`；切 Claude 时禁用 `Edit/Write/MultiEdit/NotebookEdit/Bash`）；支持 `mode="architecture" \| "diagnosis" \| "critique"`、`effort="low" \| "medium" \| "high" \| "xhigh" \| "max"`、`harness` 切换与 `background: true` |
+| `run_supervisor` | `reviewer`（**Codex CLI** 默认，`group/role-supervisor`） | OS 内核只读沙箱 + 安全验证；默认 `mode="REVIEW"`，支持 `mode="DECOMPOSE"`、`harness` 切换与 `background: true` |
+| `run_worker` | `worker`（**Claude Code** 默认，`group/role-worker-code`） | 支持 `mode="execution"` 或严格只读 `mode="scout"`，可选 `harness="codex"`、`worktree: true`、`background: true` |
+| `run_smart_worker` | `smart-worker`（**Codex CLI** 默认，`group/role-smart-worker`，`effort=high`） | 批量论文精读、文献综述与深度写作（`--sandbox workspace-write`；如需中途动态读本地 PNG 可传 `harness="claude"`），可选 `worktree: true`、`background: true` |
+| `run_critic` | `critic`（**Codex CLI** 默认，`group/role-critic`，默认 `effort=high`） | OS 内核只读沙箱 + 联网 + 内存内联 `Bash` 反例验证；支持 `mode="post_audit" \| "pre_scout"`、`effort="low" \| "medium" \| "high" \| "xhigh" \| "max"`、`harness` 切换与 `background: true` |
 | `check_job` / `cancel_job` / `bin/commlaude-wait` | 本地任务注册表（`logs/jobs/`） | `bin/commlaude-wait` 将 1 个或多个后台 `job_id`（`--all`/`--any`）桥接为宿主后台命令，跑完自动唤醒主对话（零轮询、零额外 LLM 消耗）；`check_job` 随时查询状态/日志尾行与结果（支持 `wait_seconds` `0..120`）；`cancel_job` 终止整组运行中进程 |
 
-可选 MCP 环境变量：`COMMLAUDE_MCP_TIMEOUT`（默认 `600` 秒）、`COMMLAUDE_MCP_PERMISSION_MODE`（默认 `auto`，仅用于可写 Worker）、`COMMLAUDE_LOG_DIR`（默认 `<repo>/logs/jobs`）。可定期运行 `./bin/orchestra-gc --dry-run` 清理过期任务日志与隔离 `.claude/projects/` 会话历史（默认 `--days 7 --keep-jobs 30`，自动保留运行中任务与 `memory/`）。
+可选 MCP 环境变量：`COMMLAUDE_HARNESS`（全局强制 `codex` / `claude` 回退开关）、`COMMLAUDE_HARNESS_<TOOL>`（按工具覆写，如 `COMMLAUDE_HARNESS_RUN_WORKER=codex`）、`COMMLAUDE_MCP_TIMEOUT`（默认 `600` 秒）、`COMMLAUDE_MCP_PERMISSION_MODE`（默认 `auto`，仅用于可写 Worker）、`COMMLAUDE_LOG_DIR`（默认 `<repo>/logs/jobs`）。Codex 隔离配置位于仓库内 `.codex/`（通过 `CODEX_HOME` 隔离，零侵入 `~/.codex/`）。可定期运行 `./bin/orchestra-gc --dry-run` 清理过期任务日志与隔离 `.claude/projects/` 会话历史（默认 `--days 7 --keep-jobs 30`，自动保留运行中任务与 `memory/`）。
 
 ### 七档位按需编排协议
 
@@ -195,7 +227,7 @@ ROLE_AUTO_MODE_MODELS="<primary>,<fallback>" \
 | **直接 Worker** | `run_worker` | `/worker` | 边界清晰的改代码/修 Bug、补测试、改文档或只读侦察 | `mode="execution"` 或只读 `mode="scout"`；无独立审查 |
 | **并行 Smart Worker** | `run_smart_worker`（并发波次） | `/smarter` | 批量论文精读、文献综述、深度调研写作、复杂分析 | 互不重叠的 `allowed_files`；可选搭配 `run_critic` 伴侣（与 `ask_astra` 隔离） |
 | **研究批评家 Critic** | `run_critic` | `/critic` | 批判性质询、跨学科前置扩词排雷、或对 `smart-worker` 产物做反例复核 | 原文件直传不喂摘要；只读 + 联网 + 临时 `Bash`；严格区分 `VERIFIED_DEFECT` 与 `UNVERIFIED_LEAD` |
-| **快速监督委派** | `run_supervisor` + `run_worker` / `run_smart_worker` | `/kimi` | 设计已清楚的功能实现、缺陷修复、范围重构 | 跳过架构审批，保留独立测试与审查（单任务最多 2 轮修订） |
+| **快速监督委派** | `run_supervisor` + `run_worker` / `run_smart_worker` | `/fast-delegate` | 设计已清楚的功能实现、缺陷修复、范围重构 | 跳过架构审批，保留独立测试与审查（单任务最多 2 轮修订） |
 | **完整四层编排** | `ask_astra` → `run_supervisor` ↔ `run_worker` / `run_smart_worker` | `/commlaude` | 复杂特性、大型重构、方案不确定的研发任务 | **架构经人明确批准后才写代码**，单任务最多 2 轮修订 |
 
 #### 科研伴侣闭环（`smarter ↔ critic`，与 `astra` 严格隔离）
@@ -218,7 +250,7 @@ ROLE_AUTO_MODE_MODELS="<primary>,<fallback>" \
              KILL_CANDIDATE             → 立即熔断停修，直报用户拍板（或经批准后新会话升级 ask_astra）
 ```
 
-多步工程编排（`kimi` / `commlaude`）会在目标项目的 `.orchestra/` 目录沉淀完整可追踪产物：
+多步工程编排（`fast-delegate` / `commlaude`）会在目标项目的 `.orchestra/` 目录沉淀完整可追踪产物：
 
 ```text
 <project>/.orchestra/<YYYYMMDD-HHMMSS>-<slug>/
@@ -255,7 +287,7 @@ ROLE_AUTO_MODE_MODELS="<primary>,<fallback>" \
 
 ## 独立命令行模式（可选）
 
-如果你需要纯终端环境、不想依赖外部 Skill/MCP 宿主，也可以直接启动同一套隔离 Claude Code CLI——以 `group/role-communicator` 作为 L1，直接使用内置的 7 个内联 Slash 命令（`/astra`、`/reviewer`、`/worker`、`/smarter`、`/critic`、`/kimi`、`/commlaude`）：
+如果你需要纯终端环境、不想依赖外部 Skill/MCP 宿主，也可以直接启动同一套隔离 Claude Code CLI——以 `group/role-communicator` 作为 L1，直接使用内置的 7 个内联 Slash 命令（`/astra`、`/reviewer`、`/worker`、`/smarter`、`/critic`、`/fast-delegate`、`/commlaude`）：
 
 ```bash
 ./bin/claude-orchestra
