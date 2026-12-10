@@ -117,6 +117,16 @@ def _extract_fake_result(resp: dict) -> dict:
     return json.loads(body)
 
 
+def _extract_header_field(resp: dict, key: str) -> str:
+    text = resp["result"]["content"][0]["text"]
+    header, _ = text.split("\n---\n", 1)
+    prefix = f"{key}: "
+    for line in header.splitlines():
+        if line.startswith(prefix):
+            return line[len(prefix) :].strip()
+    raise AssertionError(f"Header field {key!r} not found in:\n{header}")
+
+
 class McpServerTests(unittest.TestCase):
     def test_handshake_and_tools_list(self) -> None:
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
@@ -152,6 +162,7 @@ class McpServerTests(unittest.TestCase):
             self.assertEqual(astra_props["mode"]["enum"], ["architecture", "diagnosis", "critique"])
             self.assertEqual(astra_props["mode"]["default"], "architecture")
             self.assertEqual(astra_props["effort"]["enum"], ["low", "medium", "high", "xhigh", "max"])
+            self.assertEqual(astra_props["web_search"]["enum"], ["disabled", "cached", "live"])
             self.assertEqual(astra_props["background"]["type"], "boolean")
             critic_tool = next(t for t in resps[2]["result"]["tools"] if t["name"] == "run_critic")
             critic_props = critic_tool["inputSchema"]["properties"]
@@ -761,6 +772,62 @@ class McpServerTests(unittest.TestCase):
                             "arguments": {"prompt": "Bad harness", "cwd": str(workdir), "harness": "unknown"},
                         },
                     },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 10,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "run_smart_worker",
+                            "arguments": {
+                                "prompt": "Resume with bypass and no web",
+                                "cwd": str(workdir),
+                                "session_id": "codex-thread-bypass",
+                                "permission_mode": "bypassPermissions",
+                                "web_search": "disabled",
+                            },
+                        },
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 11,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "run_critic",
+                            "arguments": {
+                                "prompt": "Resume read-only critic",
+                                "cwd": str(workdir),
+                                "session_id": "codex-thread-ro",
+                                "web_search": "cached",
+                            },
+                        },
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 12,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "run_smart_worker",
+                            "arguments": {
+                                "prompt": "Claude no web",
+                                "cwd": str(workdir),
+                                "harness": "claude",
+                                "web_search": "disabled",
+                            },
+                        },
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 13,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "run_smart_worker",
+                            "arguments": {
+                                "prompt": "Bad web_search",
+                                "cwd": str(workdir),
+                                "web_search": "unlimited",
+                            },
+                        },
+                    },
                 ],
                 log_dir=log_dir,
                 codex_launcher=fake_codex,
@@ -808,12 +875,15 @@ class McpServerTests(unittest.TestCase):
             self.assertEqual(worker_codex["harness"], "codex")
             self.assertEqual(worker_codex["argv"][worker_codex["argv"].index("-s") + 1], "workspace-write")
 
-            # Codex resume path
+            # Codex resume path preserves sandbox BEFORE `resume` subcommand
             resumed = _extract_fake_result(by_id[7])
-            self.assertEqual(resumed["argv"][:2], ["exec", "resume"])
+            self.assertEqual(resumed["argv"][:4], ["exec", "-s", "workspace-write", "resume"])
             self.assertIn("codex-thread-prev", resumed["argv"])
-            self.assertNotIn("-s", resumed["argv"])
+            self.assertIn('web_search="live"', resumed["argv"])
             self.assertFalse(any(arg.startswith("developer_instructions=") for arg in resumed["argv"]))
+            resumed_job_id = _extract_header_field(by_id[7], "job_id")
+            resumed_meta = json.loads((log_dir / f"{resumed_job_id}.json").read_text(encoding="utf-8"))
+            self.assertEqual(resumed_meta["permission_mode"], "workspace-write")
 
             # Per-call override: ask_astra -> claude
             astra_claude = _extract_fake_result(by_id[8])
@@ -823,6 +893,29 @@ class McpServerTests(unittest.TestCase):
             # Invalid harness rejected
             self.assertTrue(by_id[9]["result"]["isError"])
             self.assertIn("harness", by_id[9]["result"]["content"][0]["text"])
+
+            # Codex resume with bypassPermissions + web_search="disabled"
+            resumed_bypass = _extract_fake_result(by_id[10])
+            self.assertEqual(resumed_bypass["argv"][:4], ["exec", "-s", "danger-full-access", "resume"])
+            self.assertIn('web_search="disabled"', resumed_bypass["argv"])
+            self.assertIn("codex-thread-bypass", resumed_bypass["argv"])
+
+            # Codex resume on read-only role with web_search="cached"
+            resumed_ro = _extract_fake_result(by_id[11])
+            self.assertEqual(resumed_ro["argv"][:4], ["exec", "-s", "read-only", "resume"])
+            self.assertIn('web_search="cached"', resumed_ro["argv"])
+            self.assertIn("codex-thread-ro", resumed_ro["argv"])
+
+            # Claude harness with web_search="disabled" disallows WebSearch & WebFetch
+            claude_noweb = _extract_fake_result(by_id[12])
+            self.assertIn("--disallowedTools", claude_noweb["argv"])
+            disallowed_tools = claude_noweb["argv"][claude_noweb["argv"].index("--disallowedTools") + 1].split(",")
+            self.assertIn("WebSearch", disallowed_tools)
+            self.assertIn("WebFetch", disallowed_tools)
+
+            # Invalid web_search rejected
+            self.assertTrue(by_id[13]["result"]["isError"])
+            self.assertIn("web_search", by_id[13]["result"]["content"][0]["text"])
 
             # Codex error handling (turn.failed)
             fail_codex = temp / "fail-codex"

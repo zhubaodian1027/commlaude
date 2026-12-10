@@ -38,6 +38,7 @@ VALID_HARNESSES = ("codex", "claude")
 VALID_ASTRA_MODES = ("architecture", "diagnosis", "critique")
 VALID_CRITIC_MODES = ("post_audit", "pre_scout")
 VALID_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+VALID_WEB_SEARCH_MODES = ("disabled", "cached", "live")
 CODEX_RUNTIME_NOTES: dict[str, str] = {
     "ask_astra": (
         "[Codex Runtime Note] You are running inside a kernel-enforced read-only OS sandbox. "
@@ -393,6 +394,17 @@ def _common_props(*, writable: bool = False, default_harness: str = "codex") -> 
             "description": (
                 f"Optional runtime harness override: 'codex' or 'claude' (default: '{default_harness}'). "
                 "Can also be overridden via COMMLAUDE_HARNESS or COMMLAUDE_HARNESS_<TOOL>."
+            ),
+        },
+        "web_search": {
+            "type": "string",
+            "enum": list(VALID_WEB_SEARCH_MODES),
+            "description": (
+                "Optional web search mode override: 'disabled', 'cached', or 'live' "
+                "(defaults to role policy: 'live' for ask_astra/run_smart_worker/run_critic, "
+                "'disabled' for run_supervisor/run_worker). Pass 'disabled' on local-only or "
+                "session_id revision runs to prevent runaway web fetches; on Claude harness, "
+                "'disabled' disallows WebSearch and WebFetch."
             ),
         },
         "background": {
@@ -778,6 +790,15 @@ def _validate_effort(args: dict[str, Any]) -> str | None:
     return effort_arg
 
 
+def _resolve_web_search(tool_name: str, args: dict[str, Any]) -> tuple[str, bool]:
+    ws_arg = args.get("web_search")
+    if ws_arg is None:
+        return str(TOOL_SPECS[tool_name].get("codex_web_search", "disabled")), False
+    if not isinstance(ws_arg, str) or ws_arg.strip().lower() not in VALID_WEB_SEARCH_MODES:
+        raise ValueError(f"`web_search` must be one of {VALID_WEB_SEARCH_MODES}.")
+    return ws_arg.strip().lower(), True
+
+
 def _validate_background(args: dict[str, Any]) -> bool:
     bg = args.get("background", False)
     if not isinstance(bg, bool):
@@ -871,6 +892,7 @@ def _build_invocation(tool_name: str, args: dict[str, Any]) -> tuple[list[str], 
         raise ValueError(f"`permission_mode` must be one of {VALID_WRITE_PERMS}.")
 
     harness = _resolve_harness(tool_name, args)
+    web_search, web_search_explicit = _resolve_web_search(tool_name, args)
     effective_effort = effort_override or meta.get("effort")
     env = os.environ.copy()
     env["ORCHESTRA_MAIN_MODEL"] = model
@@ -886,12 +908,13 @@ def _build_invocation(tool_name: str, args: dict[str, Any]) -> tuple[list[str], 
             sandbox = "danger-full-access"
         else:
             sandbox = "workspace-write"
-        web_search = str(spec.get("codex_web_search", "disabled"))
 
         if session_id:
             cmd = [
                 str(CODEX_LAUNCHER),
                 "exec",
+                "-s",
+                sandbox,
                 "resume",
                 "-m",
                 model,
@@ -934,6 +957,8 @@ def _build_invocation(tool_name: str, args: dict[str, Any]) -> tuple[list[str], 
                 cmd.append("--worktree")
             cmd.append("-")
     else:
+        if web_search_explicit and web_search == "disabled":
+            disallowed = tuple(dict.fromkeys((*disallowed, "WebSearch", "WebFetch")))
         cmd = [
             str(LAUNCHER),
             "-p",
