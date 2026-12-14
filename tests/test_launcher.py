@@ -260,15 +260,21 @@ class LauncherTests(unittest.TestCase):
             import json
 
             catalog = json.loads((isolated_home / "model_catalog.json").read_text(encoding="utf-8"))
-            slugs = {m["slug"] for m in catalog["models"]}
+            models_by_slug = {m["slug"]: m for m in catalog["models"]}
             for expected in (
                 "group/role-architect",
-                "group/role-supervisor",
+                "group/role-reviewer",
                 "group/role-worker-code",
                 "group/role-smart-worker",
                 "group/role-critic",
             ):
-                self.assertIn(expected, slugs)
+                self.assertIn(expected, models_by_slug)
+                supported = [lvl["effort"] for lvl in models_by_slug[expected]["supported_reasoning_levels"]]
+                self.assertIn("ultra", supported)
+            self.assertEqual(models_by_slug["group/role-architect"]["default_reasoning_level"], "xhigh")
+            self.assertEqual(models_by_slug["group/role-reviewer"]["default_reasoning_level"], "high")
+            self.assertEqual(models_by_slug["group/role-smart-worker"]["default_reasoning_level"], "medium")
+            self.assertEqual(models_by_slug["group/role-critic"]["default_reasoning_level"], "high")
 
 
 if __name__ == "__main__":

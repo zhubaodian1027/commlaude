@@ -44,7 +44,7 @@ PATHS=(
   "$ROOT/logs"
   "$ROOT/setup-magpie.sh"
 )
-ROLE_GROUPS=(role-communicator role-architect role-supervisor role-worker-code role-smart-worker role-critic role-auto-mode)
+ROLE_GROUPS=(role-communicator role-architect role-reviewer role-worker-code role-smart-worker role-critic role-auto-mode)
 
 printf 'This removes the isolated Claude Code configuration, sessions, and run artifacts in:\n  %s\n' "$ROOT"
 printf 'It does not touch %s/.claude or change Magpie main/tier/subagent bindings.\n' "$HOME"

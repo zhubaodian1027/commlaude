@@ -29,7 +29,7 @@ LAUNCHER = Path(os.environ.get("COMMLAUDE_LAUNCHER", str(ROOT / "bin/claude-orch
 CODEX_LAUNCHER = Path(os.environ.get("COMMLAUDE_CODEX_LAUNCHER", str(ROOT / "bin/codex-orchestra")))
 AGENTS_DIR = ROOT / ".claude/agents"
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
-DEFAULT_TIMEOUT = int(os.environ.get("COMMLAUDE_MCP_TIMEOUT", "600"))
+DEFAULT_TIMEOUT = int(os.environ.get("COMMLAUDE_MCP_TIMEOUT", "900"))
 DEFAULT_WRITE_PERM = os.environ.get("COMMLAUDE_MCP_PERMISSION_MODE", "auto")
 READ_ONLY_DENY = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 STRICT_READ_ONLY_DENY = (*READ_ONLY_DENY, "Bash")
@@ -37,7 +37,7 @@ VALID_WRITE_PERMS = ("auto", "acceptEdits", "bypassPermissions")
 VALID_HARNESSES = ("codex", "claude")
 VALID_ASTRA_MODES = ("architecture", "diagnosis", "critique")
 VALID_CRITIC_MODES = ("post_audit", "pre_scout")
-VALID_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+VALID_EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
 VALID_WEB_SEARCH_MODES = ("disabled", "cached", "live")
 CODEX_RUNTIME_NOTES: dict[str, str] = {
     "ask_astra": (
@@ -45,7 +45,7 @@ CODEX_RUNTIME_NOTES: dict[str, str] = {
         "Use read-only shell commands (e.g. rg, sed, nl, git status/diff/log) to inspect files directly; "
         "never attempt to modify files."
     ),
-    "run_supervisor": (
+    "run_reviewer": (
         "[Codex Runtime Note] You are running inside a kernel-enforced read-only OS sandbox. "
         "Inspect code and run read-only verification/test commands without writing to the workspace."
     ),
@@ -402,7 +402,7 @@ def _common_props(*, writable: bool = False, default_harness: str = "codex") -> 
             "description": (
                 "Optional web search mode override: 'disabled', 'cached', or 'live' "
                 "(defaults to role policy: 'live' for ask_astra/run_smart_worker/run_critic, "
-                "'disabled' for run_supervisor/run_worker). Pass 'disabled' on local-only or "
+                "'disabled' for run_reviewer/run_worker). Pass 'disabled' on local-only or "
                 "session_id revision runs to prevent runaway web fetches; on Claude harness, "
                 "'disabled' disallows WebSearch and WebFetch."
             ),
@@ -440,7 +440,7 @@ TOOLS: list[dict[str, Any]] = [
             "Invoke astra-architect (group/role-architect, default harness: codex read-only + Web) "
             "for first-principles vs. pragmatic architectural blueprints, deep root-cause diagnosis, or critique. "
             "Supports mode ('architecture' default, 'diagnosis', 'critique'), "
-            "effort ('low'..'max', default from astra-architect.md, i.e. 'xhigh'), optional harness override, and background=true."
+            "effort ('low'..'ultra', default from astra-architect.md, i.e. 'xhigh'), optional harness override, and background=true."
         ),
         "inputSchema": {
             "type": "object",
@@ -456,7 +456,7 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "enum": list(VALID_EFFORTS),
                     "description": (
-                        "Optional reasoning effort override (low, medium, high, xhigh, max); "
+                        "Optional reasoning effort override (low, medium, high, xhigh, max, ultra); "
                         "overrides agent frontmatter default (xhigh). Note: if Magpie pins an explicit "
                         ":effort suffix on the upstream model ID, Magpie's suffix may take precedence "
                         "unless omitted in the group config."
@@ -467,11 +467,11 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
-        "name": "run_supervisor",
+        "name": "run_reviewer",
         "description": (
-            "Invoke reviewer (group/role-supervisor, default harness: codex read-only + verification). "
+            "Invoke reviewer (group/role-reviewer, effort=high, default harness: codex read-only + verification). "
             "Defaults to MODE: REVIEW for standalone or pipeline review; pass mode='DECOMPOSE' for 02-tasks.json. "
-            "Supports optional effort ('low'..'max'), harness override, and background=true."
+            "Supports optional effort ('low'..'ultra', overrides reviewer.md default 'high'), harness override, and background=true."
         ),
         "inputSchema": {
             "type": "object",
@@ -480,12 +480,15 @@ TOOLS: list[dict[str, Any]] = [
                 "mode": {
                     "type": "string",
                     "enum": ["REVIEW", "DECOMPOSE"],
-                    "description": "Supervisor mode (default: REVIEW).",
+                    "description": "Reviewer mode (default: REVIEW).",
                 },
                 "effort": {
                     "type": "string",
                     "enum": list(VALID_EFFORTS),
-                    "description": "Optional reasoning effort override (low, medium, high, xhigh, max).",
+                    "description": (
+                        "Optional reasoning effort override (low, medium, high, xhigh, max, ultra); "
+                        "overrides agent frontmatter default (high)."
+                    ),
                 },
             },
             "required": ["prompt"],
@@ -513,9 +516,9 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "run_smart_worker",
         "description": (
-            "Invoke smart-worker (group/role-smart-worker, effort=high, default harness: codex workspace-write + Web) "
+            "Invoke smart-worker (group/role-smart-worker, effort=medium, default harness: codex workspace-write + Web) "
             "for deep paper reading, literature synthesis, research writing, and complex analysis. "
-            "Supports optional effort ('low'..'max'), harness='claude' for dynamic local image reading, and background=true."
+            "Supports optional effort ('low'..'ultra', overrides smart-worker.md default 'medium'), harness='claude' for dynamic local image reading, and background=true."
         ),
         "inputSchema": {
             "type": "object",
@@ -525,8 +528,8 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "enum": list(VALID_EFFORTS),
                     "description": (
-                        "Optional reasoning effort override (low, medium, high, xhigh, max); "
-                        "overrides agent frontmatter default (high)."
+                        "Optional reasoning effort override (low, medium, high, xhigh, max, ultra); "
+                        "overrides agent frontmatter default (medium)."
                     ),
                 },
             },
@@ -538,7 +541,7 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Invoke critic (group/role-critic, effort=high, default harness: codex read-only + Web + inline Bash) "
             "as smart-worker's adversarial research companion (isolated from astra-architect). "
-            "Supports mode ('post_audit' default, 'pre_scout'), optional effort ('low'..'max'), harness override, and background=true."
+            "Supports mode ('post_audit' default, 'pre_scout'), optional effort ('low'..'ultra', overrides critic.md default 'high'), harness override, and background=true."
         ),
         "inputSchema": {
             "type": "object",
@@ -554,7 +557,7 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "enum": list(VALID_EFFORTS),
                     "description": (
-                        "Optional reasoning effort override (low, medium, high, xhigh, max); "
+                        "Optional reasoning effort override (low, medium, high, xhigh, max, ultra); "
                         "overrides agent frontmatter default (high)."
                     ),
                 },
@@ -627,9 +630,9 @@ TOOL_SPECS: dict[str, dict[str, Any]] = {
         "default_harness": "codex",
         "codex_web_search": "live",
     },
-    "run_supervisor": {
+    "run_reviewer": {
         "agent": "reviewer",
-        "default_model": "group/role-supervisor",
+        "default_model": "group/role-reviewer",
         "writable": False,
         "default_harness": "codex",
         "codex_web_search": "disabled",
@@ -655,6 +658,9 @@ TOOL_SPECS: dict[str, dict[str, Any]] = {
         "default_harness": "codex",
         "codex_web_search": "live",
     },
+}
+TOOL_ALIASES: dict[str, str] = {
+    "run_supervisor": "run_reviewer",
 }
 
 
@@ -741,9 +747,12 @@ def _parse_codex_jsonl(stdout: str) -> dict[str, Any] | None:
                 if msg:
                     errors.append(msg)
         elif ev_type == "error":
+            msg = str(ev.get("message") or "").strip()
+            if msg and re.match(r"^reconnecting\b", msg, re.IGNORECASE):
+                # Transient Codex WebSocket reconnect progress notice; only fail if the turn fails or never completes.
+                continue
             has_terminal_or_msg = True
             is_error = True
-            msg = str(ev.get("message") or "").strip()
             if msg:
                 errors.append(msg)
 
@@ -858,7 +867,7 @@ def _build_invocation(tool_name: str, args: dict[str, Any]) -> tuple[list[str], 
                     "READ-ONLY CONSULTATION — review and diagnosis only, no edits.\n"
                     f"MODE: {mode.upper()}\n\n{effective_prompt}"
                 )
-    elif tool_name == "run_supervisor":
+    elif tool_name == "run_reviewer":
         mode = args.get("mode", "REVIEW")
         if mode not in ("REVIEW", "DECOMPOSE"):
             raise ValueError("`mode` must be 'REVIEW' or 'DECOMPOSE'.")
@@ -1596,6 +1605,7 @@ def execute_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
         return _execute_check_job(args or {})
     if tool_name == "cancel_job":
         return _execute_cancel_job(args or {})
+    tool_name = TOOL_ALIASES.get(tool_name, tool_name)
     if tool_name not in TOOL_SPECS:
         return {"content": [{"type": "text", "text": f"Unknown tool: {tool_name}"}], "isError": True}
     try:

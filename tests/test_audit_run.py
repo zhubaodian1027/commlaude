@@ -24,7 +24,7 @@ class AuditTests(unittest.TestCase):
                 {
                     "t": "2026-11-20T01:00:00Z",
                     "agent": "claude",
-                    "req": "group/role-supervisor",
+                    "req": "group/role-reviewer",
                     "served": "k3.1-pro",
                     "in": 100,
                     "out": 20,
@@ -36,7 +36,7 @@ class AuditTests(unittest.TestCase):
                 {
                     "time": "2026-11-20T01:01:00Z",
                     "agent": "claude",
-                    "requested": "group/role-supervisor",
+                    "requested": "group/role-reviewer",
                     "served": "k3.1-pro",
                     "tokens": {"input_tokens": 30, "output_tokens": 10},
                     "ms": 500,
@@ -54,7 +54,7 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(row["cache_read"], 50)
         self.assertEqual(row["errors"], 1)
         self.assertEqual(row["cost"], 0.25)
-        self.assertIn("group/role-supervisor", AUDIT.markdown_table(rows))
+        self.assertIn("group/role-reviewer", AUDIT.markdown_table(rows))
 
     def test_timestamp_normalization(self) -> None:
         value = AUDIT.parse_timestamp("2026-11-20T08:00:00+08:00")

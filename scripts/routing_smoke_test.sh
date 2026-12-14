@@ -8,7 +8,7 @@ STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 SMOKE="$ROOT/.smoke/routing-$STAMP"
 mkdir -p "$SMOKE"
 
-ROLE_GROUPS=(role-communicator role-architect role-supervisor role-worker-code role-smart-worker role-critic)
+ROLE_GROUPS=(role-communicator role-architect role-reviewer role-worker-code role-smart-worker role-critic)
 GROUP_LIST="$("$MAGPIE" groups 2>/dev/null)"
 for group in "${ROLE_GROUPS[@]}"; do
   if ! grep -Fq "group/$group" <<<"$GROUP_LIST"; then

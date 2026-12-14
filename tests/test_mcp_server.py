@@ -149,7 +149,7 @@ class McpServerTests(unittest.TestCase):
                 tool_names,
                 [
                     "ask_astra",
-                    "run_supervisor",
+                    "run_reviewer",
                     "run_worker",
                     "run_smart_worker",
                     "run_critic",
@@ -161,14 +161,14 @@ class McpServerTests(unittest.TestCase):
             astra_props = astra_tool["inputSchema"]["properties"]
             self.assertEqual(astra_props["mode"]["enum"], ["architecture", "diagnosis", "critique"])
             self.assertEqual(astra_props["mode"]["default"], "architecture")
-            self.assertEqual(astra_props["effort"]["enum"], ["low", "medium", "high", "xhigh", "max"])
+            self.assertEqual(astra_props["effort"]["enum"], ["low", "medium", "high", "xhigh", "max", "ultra"])
             self.assertEqual(astra_props["web_search"]["enum"], ["disabled", "cached", "live"])
             self.assertEqual(astra_props["background"]["type"], "boolean")
             critic_tool = next(t for t in resps[2]["result"]["tools"] if t["name"] == "run_critic")
             critic_props = critic_tool["inputSchema"]["properties"]
             self.assertEqual(critic_props["mode"]["enum"], ["post_audit", "pre_scout"])
             self.assertEqual(critic_props["mode"]["default"], "post_audit")
-            self.assertEqual(critic_props["effort"]["enum"], ["low", "medium", "high", "xhigh", "max"])
+            self.assertEqual(critic_props["effort"]["enum"], ["low", "medium", "high", "xhigh", "max", "ultra"])
             self.assertEqual(critic_props["background"]["type"], "boolean")
 
     def test_role_routing_permissions_and_resume(self) -> None:
@@ -192,7 +192,7 @@ class McpServerTests(unittest.TestCase):
                         "jsonrpc": "2.0",
                         "id": 2,
                         "method": "tools/call",
-                        "params": {"name": "run_supervisor", "arguments": {"prompt": "Check diff", "cwd": str(workdir)}},
+                        "params": {"name": "run_reviewer", "arguments": {"prompt": "Check diff", "cwd": str(workdir)}},
                     },
                     {
                         "jsonrpc": "2.0",
@@ -235,10 +235,11 @@ class McpServerTests(unittest.TestCase):
             self.assertIn("--disallowedTools", astra["argv"])
             self.assertIn("Bash", astra["argv"][astra["argv"].index("--disallowedTools") + 1])
 
-            sup = _extract_fake_result(by_id[2])
-            self.assertEqual(sup["model"], "group/role-supervisor")
-            self.assertTrue(sup["prompt"].startswith("MODE: REVIEW\n\n"))
-            denied = sup["argv"][sup["argv"].index("--disallowedTools") + 1]
+            rev = _extract_fake_result(by_id[2])
+            self.assertEqual(rev["model"], "group/role-reviewer")
+            self.assertEqual(rev["effort"], "high")
+            self.assertTrue(rev["prompt"].startswith("MODE: REVIEW\n\n"))
+            denied = rev["argv"][rev["argv"].index("--disallowedTools") + 1]
             self.assertIn("Edit", denied)
             self.assertNotIn("Bash", denied)
 
@@ -249,7 +250,7 @@ class McpServerTests(unittest.TestCase):
 
             smart = _extract_fake_result(by_id[4])
             self.assertEqual(smart["model"], "group/role-smart-worker")
-            self.assertEqual(smart["effort"], "high")
+            self.assertEqual(smart["effort"], "medium")
             self.assertIn("--worktree", smart["argv"])
             self.assertIn("--resume", smart["argv"])
             self.assertEqual(smart["argv"][smart["argv"].index("--resume") + 1], "prev-99")
@@ -356,7 +357,7 @@ class McpServerTests(unittest.TestCase):
                         "method": "tools/call",
                         "params": {
                             "name": "ask_astra",
-                            "arguments": {"prompt": "Bad effort", "effort": "ultra", "cwd": str(workdir)},
+                            "arguments": {"prompt": "Bad effort", "effort": "extreme", "cwd": str(workdir)},
                         },
                     },
                 ],
@@ -473,7 +474,7 @@ class McpServerTests(unittest.TestCase):
                         "method": "tools/call",
                         "params": {
                             "name": "run_critic",
-                            "arguments": {"prompt": "Bad effort", "effort": "ultra", "cwd": str(workdir)},
+                            "arguments": {"prompt": "Bad effort", "effort": "extreme", "cwd": str(workdir)},
                         },
                     },
                 ],
@@ -702,7 +703,7 @@ class McpServerTests(unittest.TestCase):
                         "id": 2,
                         "method": "tools/call",
                         "params": {
-                            "name": "run_supervisor",
+                            "name": "run_reviewer",
                             "arguments": {"prompt": "Check diff", "effort": "medium", "cwd": str(workdir)},
                         },
                     },
@@ -834,7 +835,7 @@ class McpServerTests(unittest.TestCase):
             )
             by_id = {r["id"]: r for r in resps}
 
-            # Default codex roles: astra, supervisor, smart_worker, critic
+            # Default codex roles: astra, reviewer, smart_worker, critic
             astra = _extract_fake_result(by_id[1])
             self.assertEqual(astra["harness"], "codex")
             self.assertEqual(astra["argv"][0], "exec")
@@ -975,6 +976,100 @@ class McpServerTests(unittest.TestCase):
                 self.assertIn("harness: codex", recovered["content"][0]["text"])
                 self.assertIn("codex-rec-99", recovered["content"][0]["text"])
                 self.assertIn("Codex Recovered OK", recovered["content"][0]["text"])
+
+    def test_codex_reconnecting_error_ultra_effort_and_alias(self) -> None:
+        # 1. Transient WebSocket Reconnecting... notice followed by turn.completed must NOT mark is_error=True
+        recovered_jsonl = "\n".join(
+            [
+                json.dumps({"type": "thread.started", "thread_id": "codex-ws-1"}),
+                json.dumps({"type": "turn.started"}),
+                json.dumps(
+                    {
+                        "type": "error",
+                        "message": "Reconnecting... 1/5 (stream disconnected before completion: connection lost mid-reply)",
+                    }
+                ),
+                json.dumps(
+                    {"type": "item.completed", "item": {"type": "agent_message", "text": "**Status:** `DONE`"}}
+                ),
+                json.dumps({"type": "turn.completed", "usage": {"input_tokens": 100, "output_tokens": 20}}),
+            ]
+        )
+        parsed_ok = mcp_server._parse_codex_jsonl(recovered_jsonl)
+        self.assertIsNotNone(parsed_ok)
+        assert parsed_ok is not None
+        self.assertFalse(parsed_ok["is_error"])
+        self.assertEqual(parsed_ok["result"], "**Status:** `DONE`")
+
+        # 2. Reconnecting... followed by turn.failed must still mark is_error=True
+        failed_jsonl = "\n".join(
+            [
+                json.dumps({"type": "thread.started", "thread_id": "codex-ws-2"}),
+                json.dumps({"type": "turn.started"}),
+                json.dumps({"type": "error", "message": "Reconnecting... 1/5 (stream disconnected)"}),
+                json.dumps({"type": "turn.failed", "error": {"message": "max reconnects exceeded"}}),
+            ]
+        )
+        parsed_fail = mcp_server._parse_codex_jsonl(failed_jsonl)
+        self.assertIsNotNone(parsed_fail)
+        assert parsed_fail is not None
+        self.assertTrue(parsed_fail["is_error"])
+        self.assertIn("max reconnects exceeded", parsed_fail["result"])
+
+        # 3. Non-reconnecting top-level error remains fatal
+        fatal_jsonl = json.dumps({"type": "error", "message": "model not found"})
+        parsed_fatal = mcp_server._parse_codex_jsonl(fatal_jsonl)
+        self.assertIsNotNone(parsed_fatal)
+        assert parsed_fatal is not None
+        self.assertTrue(parsed_fatal["is_error"])
+        self.assertEqual(parsed_fatal["result"], "model not found")
+
+        # 4. Default timeout is 900s, ultra effort is supported, and legacy run_supervisor aliases to run_reviewer
+        self.assertEqual(mcp_server.DEFAULT_TIMEOUT, 900)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            temp = Path(tmp)
+            fake_claude = temp / "fake-claude"
+            fake_codex = temp / "fake-codex"
+            log_dir = temp / "logs"
+            workdir = temp / "repo"
+            workdir.mkdir()
+            _make_fake_launcher(fake_claude)
+            _make_fake_codex_launcher(fake_codex)
+
+            resps = _rpc_roundtrip(
+                fake_claude,
+                [
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "ask_astra",
+                            "arguments": {"prompt": "Hard problem", "effort": "ultra", "cwd": str(workdir)},
+                        },
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "run_supervisor",
+                            "arguments": {"prompt": "Legacy caller diff check", "cwd": str(workdir)},
+                        },
+                    },
+                ],
+                log_dir=log_dir,
+                codex_launcher=fake_codex,
+            )
+            by_id = {r["id"]: r for r in resps}
+            astra_ultra = _extract_fake_result(by_id[1])
+            self.assertIn('model_reasoning_effort="ultra"', astra_ultra["argv"])
+            self.assertIn("\neffort: ultra\n", by_id[1]["result"]["content"][0]["text"])
+
+            legacy_rev = _extract_fake_result(by_id[2])
+            self.assertEqual(legacy_rev["model"], "group/role-reviewer")
+            self.assertIn('model_reasoning_effort="high"', legacy_rev["argv"])
+            self.assertIn("\neffort: high\n", by_id[2]["result"]["content"][0]["text"])
 
 
 if __name__ == "__main__":

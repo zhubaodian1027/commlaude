@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 AGENTS = {
     "astra-architect": "group/role-architect",
-    "reviewer": "group/role-supervisor",
+    "reviewer": "group/role-reviewer",
     "worker": "group/role-worker-code",
     "smart-worker": "group/role-smart-worker",
     "critic": "group/role-critic",
@@ -30,6 +30,7 @@ COMMANDS = {
 REQUIRED = [
     ROOT / "skills/commlaude/SKILL.md",
     ROOT / "skills/commlaude/references/antigravity-native.md",
+    ROOT / "skills/commlaude/references/runtime-ops.md",
     ROOT / "skills/commlaude-agy/SKILL.md",
     *(ROOT / ".claude/agents" / f"{name}.md" for name in AGENTS),
     ROOT / ".claude/skills/model-orchestra/SKILL.md",
@@ -238,11 +239,13 @@ def main() -> int:
     if worker_agent.is_file() and "LAUNCHED" not in worker_agent.read_text(encoding="utf-8"):
         errors.append("worker.md: missing LAUNCHED status for >30m long-task release")
 
+    valid_efforts = {"low", "medium", "high", "xhigh", "max", "ultra"}
+
     astra_agent = ROOT / ".claude/agents/astra-architect.md"
     if astra_agent.is_file():
         astra_fields = frontmatter(astra_agent)
-        if astra_fields.get("effort") not in {"low", "medium", "high", "xhigh", "max"}:
-            errors.append("astra-architect.md: frontmatter effort must be one of low|medium|high|xhigh|max")
+        if astra_fields.get("effort") not in valid_efforts:
+            errors.append("astra-architect.md: frontmatter effort must be one of low|medium|high|xhigh|max|ultra")
         astra_text = astra_agent.read_text(encoding="utf-8")
         for mode_token in ("MODE: ARCHITECTURE", "MODE: DIAGNOSIS", "MODE: CRITIQUE"):
             if mode_token not in astra_text:
@@ -250,6 +253,9 @@ def main() -> int:
 
     reviewer_agent = ROOT / ".claude/agents/reviewer.md"
     if reviewer_agent.is_file():
+        reviewer_fields = frontmatter(reviewer_agent)
+        if reviewer_fields.get("effort") not in valid_efforts:
+            errors.append("reviewer.md: frontmatter effort must be one of low|medium|high|xhigh|max|ultra")
         reviewer_text = reviewer_agent.read_text(encoding="utf-8")
         for token in ("MODE: DECOMPOSE", "MODE: REVIEW", "likelihood * severity >= 12"):
             if token not in reviewer_text:
@@ -258,16 +264,20 @@ def main() -> int:
     critic_agent = ROOT / ".claude/agents/critic.md"
     if critic_agent.is_file():
         critic_fields = frontmatter(critic_agent)
-        if critic_fields.get("effort") not in {"low", "medium", "high", "xhigh", "max"}:
-            errors.append("critic.md: frontmatter effort must be one of low|medium|high|xhigh|max")
+        if critic_fields.get("effort") not in valid_efforts:
+            errors.append("critic.md: frontmatter effort must be one of low|medium|high|xhigh|max|ultra")
         critic_text = critic_agent.read_text(encoding="utf-8")
         for token in ("MODE: PRE_SCOUT", "MODE: POST_AUDIT", "VERIFIED_DEFECT", "UNVERIFIED_LEAD", "Counterexample Pass"):
             if token not in critic_text:
                 errors.append(f"critic.md: missing contract token {token}")
 
     smart_worker_agent = ROOT / ".claude/agents/smart-worker.md"
-    if smart_worker_agent.is_file() and "Verify-or-Rebut" not in smart_worker_agent.read_text(encoding="utf-8"):
-        errors.append("smart-worker.md: missing Verify-or-Rebut revision discipline")
+    if smart_worker_agent.is_file():
+        smart_fields = frontmatter(smart_worker_agent)
+        if smart_fields.get("effort") not in valid_efforts:
+            errors.append("smart-worker.md: frontmatter effort must be one of low|medium|high|xhigh|max|ultra")
+        if "Verify-or-Rebut" not in smart_worker_agent.read_text(encoding="utf-8"):
+            errors.append("smart-worker.md: missing Verify-or-Rebut revision discipline")
 
     command_skill_sync = (
         ("astra", "astra-council", ("READ-ONLY CONSULTATION", "MODE:")),
@@ -302,7 +312,7 @@ def main() -> int:
         portable_text = portable_skill.read_text(encoding="utf-8")
         for token in (
             "ask_astra",
-            "run_supervisor",
+            "run_reviewer",
             "run_worker",
             "run_smart_worker",
             "run_critic",

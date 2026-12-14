@@ -1,11 +1,11 @@
 ---
 name: reviewer-direct
-description: Direct standalone read-only review via reviewer (group/role-supervisor) in MODE: REVIEW without task decomposition, .orchestra scaffolding, or worker/smart-worker dispatch. (Slash command /reviewer already inlines this workflow; do not re-invoke this skill when /reviewer is active.)
+description: Direct standalone read-only review via reviewer (group/role-reviewer) in MODE: REVIEW without task decomposition, .orchestra scaffolding, or worker/smart-worker dispatch. (Slash command /reviewer already inlines this workflow; do not re-invoke this skill when /reviewer is active.)
 ---
 
 # Direct Reviewer
 
-Use this path when the user wants an independent, strictly read-only review of existing code, diffs, commits, tests, scripts, or documents without decomposing tasks or making edits. Neon stays the sole coordinator at depth 1 and invokes `reviewer` (`group/role-supervisor`) directly in `MODE: REVIEW`.
+Use this path when the user wants an independent, strictly read-only review of existing code, diffs, commits, tests, scripts, or documents without decomposing tasks or making edits. Neon stays the sole coordinator at depth 1 and invokes `reviewer` (`group/role-reviewer`) directly in `MODE: REVIEW`.
 
 - **Never** call `reviewer` with `MODE: DECOMPOSE`.
 - **Never** dispatch `worker`, `smart-worker`, or `astra-architect`.

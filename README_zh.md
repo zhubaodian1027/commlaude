@@ -29,7 +29,7 @@ flowchart TB
     L1 -. "模式 2 · commlaude-agy（零 MCP / 零 Magpie）" .-> AGY["Antigravity 原生子代理<br/>define_subagent / invoke_subagent（Model=inherit）<br/>复用同一套 5 角色真源与 7 档工作流"]
 
     MCP --> L2["L2 架构师 · ask_astra / astra-architect (严格只读 + 联网)<br/>group/role-architect<br/>第一性原理 vs 务实双方案蓝图"]
-    MCP --> L3["L3 拆解与审查 · run_supervisor / reviewer (只读 + 测试)<br/>group/role-supervisor<br/>原子任务图 · 独立运行测试与代码审查"]
+    MCP --> L3["L3 拆解与审查 · run_reviewer / reviewer (只读 + 测试)<br/>group/role-reviewer<br/>原子任务图 · 独立运行测试与代码审查"]
     MCP --> L4a["L4a 快速 Worker · run_worker / worker (读写/侦察)<br/>group/role-worker-code<br/>限定范围编码 · 测试 · 文档 · 侦察"]
     MCP --> L4b["L4b 深度 Smart Worker · run_smart_worker / smart-worker (读写/联网)<br/>group/role-smart-worker<br/>批量论文精读 · 文献综述 · 创造性写作"]
     MCP --> L4c["L4c 研究批评家 Critic · run_critic / critic (只读/联网/Bash)<br/>group/role-critic<br/>前置扩词线索 · 假设证伪 · 数值反例"]
@@ -48,7 +48,7 @@ $ ./bin/orchestra-audit --since '2026-11-23T00:00:00Z'
 | ------------------------ | -------------- | ----- | ------ | ------ |
 | group/role-communicator  | <hub-model>    |    12 |   6420 |      0 |
 | group/role-architect     | <arch-model>   |     2 |  18900 |      0 |
-| group/role-supervisor    | <review-model> |     4 |  14300 |      0 |
+| group/role-reviewer    | <review-model> |     4 |  14300 |      0 |
 | group/role-worker-code   | <code-model>   |     8 |   4150 |      0 |
 | group/role-smart-worker  | <smart-model>  |     5 |  22100 |      0 |
 | group/role-critic        | <critic-model> |     2 |  16400 |      0 |
@@ -78,7 +78,7 @@ $ ./bin/orchestra-audit --since '2026-11-23T00:00:00Z'
 
 - **跨宿主编排 Skill（`skills/commlaude/SKILL.md` + `bin/commlaude-mcp`）**：核心编排协议沉淀为标准可移植 `SKILL.md`，通过零依赖本地 stdio MCP 统一调度 5 个隔离 Claude Code 子代理；平时直接在你常用的 Agent 宿主中自然对话调用，需要纯终端环境时也可以通过命令行（`bin/claude-orchestra`）直接启动。
 - **声音隔离（"Thinker Thinks, Communicator Speaks"）**：L2 架构师（`ask_astra`）严格只读，只产出**激进第一性原理 vs 稳健务实**双方案蓝图；L1 负责转译成直指本质的人话并补充独立批判，**经人明确批准后才允许改代码**。
-- **工程线与科研线对称闭环**：代码线由 `run_worker`（限定 `allowed_files`）与 `run_supervisor`（无写文件权限、独立跑测、最多 2 轮修订）构成；科研线由 `run_smart_worker`（并行精读与综述落盘）与 `run_critic`（只读 + 联网 + 临时 `Bash` 的异构批评家伴侣，与 `ask_astra` 严格隔离）构成。
+- **工程线与科研线对称闭环**：代码线由 `run_worker`（限定 `allowed_files`）与 `run_reviewer`（无写文件权限、独立跑测、最多 2 轮修订）构成；科研线由 `run_smart_worker`（并行精读与综述落盘）与 `run_critic`（只读 + 联网 + 临时 `Bash` 的异构批评家伴侣，与 `ask_astra` 严格隔离）构成。
 - **角色与模型彻底解耦**：所有子代理、技能与命令只绑定语义角色组（`group/role-*`），不写死任何具体厂商或模型名。换模型、改回退链、配时段规则全在网关层完成，编排层零改动。
 
 ### 对比一览
@@ -88,7 +88,7 @@ $ ./bin/orchestra-audit --since '2026-11-23T00:00:00Z'
 | 跨宿主通用（Antigravity / Cursor / Codex / Claude Code） | 无 | 无 | **标准 Skill（`skills/commlaude/`）+ `bin/commlaude-mcp`** |
 | 沟通 / 架构 / 审查 / 快速编码 / 深度批量 / 批评家分工 | 无 | 手动切换 | **7 个语义 `group/role-*` 路由组** |
 | 架构师只读 + 写代码前人工审批闸门 | 无 | 靠提示词自觉 | **工具权限 + 流程双约束（`ask_astra`）** |
-| 独立代码测试审查且禁止直接改代码 | 无 | 少见 | **强制隔离（`run_supervisor`：`Read/Grep/Glob/Bash`）** |
+| 独立代码测试审查且禁止直接改代码 | 无 | 少见 | **强制隔离（`run_reviewer`：`Read/Grep/Glob/Bash`）** |
 | 原生并行批量研究/精读 + 异构批评家伴侣 | 手动 | 自行写脚本 | **`run_smart_worker` ↔ `run_critic`（与 `astra` 隔离）** |
 | 可选纯终端独立 CLI 与同名 Slash 命令 | 不适用 | 手动 | **`bin/claude-orchestra` + 7 个 Slash 命令** |
 | Auto Mode 分类器独立锁定，不跟随主模型漂移 | 无 | 无 | **`CLAUDE_CODE_AUTO_MODE_SERVER=0`** |
@@ -182,7 +182,7 @@ ln -sfn /path/to/commlaude/skills/commlaude ~/.claude/skills/commlaude
 ```bash
 ROLE_COMMUNICATOR_MODELS="<primary>,<fallback>" \
 ROLE_ARCHITECT_MODELS="<primary>,<fallback>" \
-ROLE_SUPERVISOR_MODELS="<primary>,<fallback>" \
+ROLE_REVIEWER_MODELS="<primary>,<fallback>" \
 ROLE_WORKER_CODE_MODELS="<primary>,<fallback>" \
 ROLE_SMART_WORKER_MODELS="<primary>,<fallback>" \
 ROLE_CRITIC_MODELS="<primary>,<fallback>" \
@@ -207,14 +207,14 @@ ROLE_AUTO_MODE_MODELS="<primary>,<fallback>" \
 
 | MCP 工具 | 底层子代理、默认 Harness 与路由组 | 权限边界与用途 |
 | --- | --- | --- |
-| `ask_astra` | `astra-architect`（**Codex CLI** 默认，`group/role-architect`，默认 `effort=xhigh`） | OS 内核只读沙箱 + 联网（`--sandbox read-only`；切 Claude 时禁用 `Edit/Write/MultiEdit/NotebookEdit/Bash`）；支持 `mode="architecture" \| "diagnosis" \| "critique"`、`effort="low" \| "medium" \| "high" \| "xhigh" \| "max"`、`harness` 切换与 `background: true` |
-| `run_supervisor` | `reviewer`（**Codex CLI** 默认，`group/role-supervisor`） | OS 内核只读沙箱 + 安全验证；默认 `mode="REVIEW"`，支持 `mode="DECOMPOSE"`、`harness` 切换与 `background: true` |
+| `ask_astra` | `astra-architect`（**Codex CLI** 默认，`group/role-architect`，默认 `effort=xhigh`） | OS 内核只读沙箱 + 联网（`--sandbox read-only`；切 Claude 时禁用 `Edit/Write/MultiEdit/NotebookEdit/Bash`）；支持 `mode="architecture" \| "diagnosis" \| "critique"`、`effort="low" \| "medium" \| "high" \| "xhigh" \| "max" \| "ultra"`、`harness` 切换与 `background: true` |
+| `run_reviewer` | `reviewer`（**Codex CLI** 默认，`group/role-reviewer`，默认 `effort=high`） | OS 内核只读沙箱 + 安全验证；默认 `mode="REVIEW"`，支持 `mode="DECOMPOSE"`、`effort="low".."ultra"`、`harness` 切换与 `background: true` |
 | `run_worker` | `worker`（**Claude Code** 默认，`group/role-worker-code`） | 支持 `mode="execution"` 或严格只读 `mode="scout"`，可选 `harness="codex"`、`worktree: true`、`background: true` |
-| `run_smart_worker` | `smart-worker`（**Codex CLI** 默认，`group/role-smart-worker`，`effort=high`） | 批量论文精读、文献综述与深度写作（`--sandbox workspace-write`；如需中途动态读本地 PNG 可传 `harness="claude"`），可选 `worktree: true`、`background: true` |
-| `run_critic` | `critic`（**Codex CLI** 默认，`group/role-critic`，默认 `effort=high`） | OS 内核只读沙箱 + 联网 + 内存内联 `Bash` 反例验证；支持 `mode="post_audit" \| "pre_scout"`、`effort="low" \| "medium" \| "high" \| "xhigh" \| "max"`、`harness` 切换与 `background: true` |
+| `run_smart_worker` | `smart-worker`（**Codex CLI** 默认，`group/role-smart-worker`，默认 `effort=medium`） | 批量论文精读、文献综述与深度写作（`--sandbox workspace-write`；如需中途动态读本地 PNG 可传 `harness="claude"`），可选 `effort="low".."ultra"`、`worktree: true`、`background: true` |
+| `run_critic` | `critic`（**Codex CLI** 默认，`group/role-critic`，默认 `effort=high`） | OS 内核只读沙箱 + 联网 + 内存内联 `Bash` 反例验证；支持 `mode="post_audit" \| "pre_scout"`、`effort="low" \| "medium" \| "high" \| "xhigh" \| "max" \| "ultra"`、`harness` 切换与 `background: true` |
 | `check_job` / `cancel_job` / `bin/commlaude-wait` | 本地任务注册表（`logs/jobs/`） | `bin/commlaude-wait` 将 1 个或多个后台 `job_id`（`--all`/`--any`）桥接为宿主后台命令，跑完自动唤醒主对话（零轮询、零额外 LLM 消耗）；`check_job` 随时查询状态/日志尾行与结果（支持 `wait_seconds` `0..120`）；`cancel_job` 终止整组运行中进程 |
 
-可选 MCP 环境变量：`COMMLAUDE_HARNESS`（全局强制 `codex` / `claude` 回退开关）、`COMMLAUDE_HARNESS_<TOOL>`（按工具覆写，如 `COMMLAUDE_HARNESS_RUN_WORKER=codex`）、`COMMLAUDE_MCP_TIMEOUT`（默认 `600` 秒）、`COMMLAUDE_MCP_PERMISSION_MODE`（默认 `auto`，仅用于可写 Worker）、`COMMLAUDE_LOG_DIR`（默认 `<repo>/logs/jobs`）。Codex 隔离配置位于仓库内 `.codex/`（通过 `CODEX_HOME` 隔离，零侵入 `~/.codex/`）。可定期运行 `./bin/orchestra-gc --dry-run` 清理过期任务日志与隔离 `.claude/projects/` 会话历史（默认 `--days 7 --keep-jobs 30`，自动保留运行中任务与 `memory/`）。
+可选 MCP 环境变量：`COMMLAUDE_HARNESS`（全局强制 `codex` / `claude` 回退开关）、`COMMLAUDE_HARNESS_<TOOL>`（按工具覆写，如 `COMMLAUDE_HARNESS_RUN_WORKER=codex`）、`COMMLAUDE_MCP_TIMEOUT`（默认 `900` 秒）、`COMMLAUDE_MCP_PERMISSION_MODE`（默认 `auto`，仅用于可写 Worker）、`COMMLAUDE_LOG_DIR`（默认 `<repo>/logs/jobs`）。Codex 隔离配置位于仓库内 `.codex/`（通过 `CODEX_HOME` 隔离，零侵入 `~/.codex/`）。可定期运行 `./bin/orchestra-gc --dry-run` 清理过期任务日志与隔离 `.claude/projects/` 会话历史（默认 `--days 7 --keep-jobs 30`，自动保留运行中任务与 `memory/`）。
 
 ### 七档位按需编排协议
 
@@ -223,12 +223,12 @@ ROLE_AUTO_MODE_MODELS="<primary>,<fallback>" \
 | 档位 | 主入口 MCP 工具 | 可选 CLI 命令 | 适用场景 | 关键约束 |
 | --- | --- | --- | --- | --- |
 | **Astra 架构问诊** | `ask_astra` | `/astra` | 架构讨论、难题诊断、第一性原理权衡 | 严格只读；防锚定 `<400` 词简报；不改代码 |
-| **独立只读审查** | `run_supervisor(mode="REVIEW")` | `/reviewer` | 对代码、diff、commit/PR、测试或文档做独立审查 | 全新会话；只读 + 安全 `Bash`；阻塞门槛 `likelihood * severity >= 12` |
+| **独立只读审查** | `run_reviewer(mode="REVIEW")` | `/reviewer` | 对代码、diff、commit/PR、测试或文档做独立审查 | 全新会话；只读 + 安全 `Bash`；阻塞门槛 `likelihood * severity >= 12` |
 | **直接 Worker** | `run_worker` | `/worker` | 边界清晰的改代码/修 Bug、补测试、改文档或只读侦察 | `mode="execution"` 或只读 `mode="scout"`；无独立审查 |
 | **并行 Smart Worker** | `run_smart_worker`（并发波次） | `/smarter` | 批量论文精读、文献综述、深度调研写作、复杂分析 | 互不重叠的 `allowed_files`；可选搭配 `run_critic` 伴侣（与 `ask_astra` 隔离） |
 | **研究批评家 Critic** | `run_critic` | `/critic` | 批判性质询、跨学科前置扩词排雷、或对 `smart-worker` 产物做反例复核 | 原文件直传不喂摘要；只读 + 联网 + 临时 `Bash`；严格区分 `VERIFIED_DEFECT` 与 `UNVERIFIED_LEAD` |
-| **快速监督委派** | `run_supervisor` + `run_worker` / `run_smart_worker` | `/fast-delegate` | 设计已清楚的功能实现、缺陷修复、范围重构 | 跳过架构审批，保留独立测试与审查（单任务最多 2 轮修订） |
-| **完整四层编排** | `ask_astra` → `run_supervisor` ↔ `run_worker` / `run_smart_worker` | `/commlaude` | 复杂特性、大型重构、方案不确定的研发任务 | **架构经人明确批准后才写代码**，单任务最多 2 轮修订 |
+| **快速监督委派** | `run_reviewer` + `run_worker` / `run_smart_worker` | `/fast-delegate` | 设计已清楚的功能实现、缺陷修复、范围重构 | 跳过架构审批，保留独立测试与审查（单任务最多 2 轮修订） |
+| **完整四层编排** | `ask_astra` → `run_reviewer` ↔ `run_worker` / `run_smart_worker` | `/commlaude` | 复杂特性、大型重构、方案不确定的研发任务 | **架构经人明确批准后才写代码**，单任务最多 2 轮修订 |
 
 #### 科研伴侣闭环（`smarter ↔ critic`，与 `astra` 严格隔离）
 
@@ -271,7 +271,7 @@ ROLE_AUTO_MODE_MODELS="<primary>,<fallback>" \
 | --- | --- | --- | --- | --- |
 | **L1 沟通中枢** | `group/role-communicator` | 宿主 Agent（Skill + MCP）或 CLI 主会话 | 沟通自然、上下文理解强、擅长总结转译与多步协作 | `routing=order` `stays=session` |
 | **L2 架构师** | `group/role-architect` | 只读 + 联网检索 | 高深度推理、第一性原理建模、复杂架构与难题诊断 | `routing=order` `stays=session` |
-| **L3 拆解与审查** | `group/role-supervisor` | 只读 + `Bash` 测试 | 任务分解严谨、边界条件敏感、擅长严格代码审查 | `routing=order` `stays=session` |
+| **L3 拆解与审查** | `group/role-reviewer` | 只读 + `Bash` 测试 | 任务分解严谨、边界条件敏感、擅长严格代码审查 | `routing=order` `stays=session` |
 | **L4a 快速 Worker** | `group/role-worker-code` | 读写 + 测试 + 只读侦察 | 高性价比、响应快、代码实现准确且兼顾侦察与文档 | `routing=order` `stays=auto` |
 | **L4b 深度 Smart Worker** | `group/role-smart-worker` | 读写 + 测试 + 联网检索 | 强推理、长文档忠实度与创造性综合能力强，适合并行精读论文与深度写作 | `routing=order` `stays=session` |
 | **L4c 研究批评家 Critic** | `group/role-critic` | 只读 + `Bash` + 联网检索 | 异构批判性推理、可执行反例构造与跨学科扩词线索发现 | `routing=order` `stays=session` |

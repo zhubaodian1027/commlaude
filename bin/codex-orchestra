@@ -69,7 +69,8 @@ CATALOG_CONTENT="$(cat <<'JSON'
         {"effort": "medium", "description": "medium"},
         {"effort": "high", "description": "high"},
         {"effort": "xhigh", "description": "xhigh"},
-        {"effort": "max", "description": "max"}
+        {"effort": "max", "description": "max"},
+        {"effort": "ultra", "description": "ultra"}
       ],
       "shell_type": "shell_command",
       "visibility": "list",
@@ -88,22 +89,23 @@ CATALOG_CONTENT="$(cat <<'JSON'
       "experimental_supported_tools": []
     },
     {
-      "slug": "group/role-supervisor",
-      "display_name": "role-supervisor",
-      "description": "commlaude L3 supervisor and reviewer role routed via Magpie",
+      "slug": "group/role-reviewer",
+      "display_name": "role-reviewer",
+      "description": "commlaude L3 reviewer role routed via Magpie",
       "default_reasoning_level": "high",
       "supported_reasoning_levels": [
         {"effort": "low", "description": "low"},
         {"effort": "medium", "description": "medium"},
         {"effort": "high", "description": "high"},
         {"effort": "xhigh", "description": "xhigh"},
-        {"effort": "max", "description": "max"}
+        {"effort": "max", "description": "max"},
+        {"effort": "ultra", "description": "ultra"}
       ],
       "shell_type": "shell_command",
       "visibility": "list",
       "supported_in_api": true,
       "priority": 2,
-      "base_instructions": "You are a technical supervisor and reviewer operating inside commlaude. Use shell commands for read-only inspection and test verification, and follow the developer instructions strictly.",
+      "base_instructions": "You are a technical reviewer operating inside commlaude. Use shell commands for read-only inspection and test verification, and follow the developer instructions strictly.",
       "supports_reasoning_summaries": false,
       "support_verbosity": false,
       "truncation_policy": {"mode": "tokens", "limit": 10000},
@@ -125,7 +127,8 @@ CATALOG_CONTENT="$(cat <<'JSON'
         {"effort": "medium", "description": "medium"},
         {"effort": "high", "description": "high"},
         {"effort": "xhigh", "description": "xhigh"},
-        {"effort": "max", "description": "max"}
+        {"effort": "max", "description": "max"},
+        {"effort": "ultra", "description": "ultra"}
       ],
       "shell_type": "shell_command",
       "visibility": "list",
@@ -147,13 +150,14 @@ CATALOG_CONTENT="$(cat <<'JSON'
       "slug": "group/role-smart-worker",
       "display_name": "role-smart-worker",
       "description": "commlaude L4b deep research and synthesis worker role routed via Magpie",
-      "default_reasoning_level": "high",
+      "default_reasoning_level": "medium",
       "supported_reasoning_levels": [
         {"effort": "low", "description": "low"},
         {"effort": "medium", "description": "medium"},
         {"effort": "high", "description": "high"},
         {"effort": "xhigh", "description": "xhigh"},
-        {"effort": "max", "description": "max"}
+        {"effort": "max", "description": "max"},
+        {"effort": "ultra", "description": "ultra"}
       ],
       "shell_type": "shell_command",
       "visibility": "list",
@@ -181,7 +185,8 @@ CATALOG_CONTENT="$(cat <<'JSON'
         {"effort": "medium", "description": "medium"},
         {"effort": "high", "description": "high"},
         {"effort": "xhigh", "description": "xhigh"},
-        {"effort": "max", "description": "max"}
+        {"effort": "max", "description": "max"},
+        {"effort": "ultra", "description": "ultra"}
       ],
       "shell_type": "shell_command",
       "visibility": "list",
@@ -209,7 +214,8 @@ CATALOG_CONTENT="$(cat <<'JSON'
         {"effort": "medium", "description": "medium"},
         {"effort": "high", "description": "high"},
         {"effort": "xhigh", "description": "xhigh"},
-        {"effort": "max", "description": "max"}
+        {"effort": "max", "description": "max"},
+        {"effort": "ultra", "description": "ultra"}
       ],
       "shell_type": "shell_command",
       "visibility": "list",

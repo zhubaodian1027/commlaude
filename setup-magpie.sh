@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 MAGPIE="${MAGPIE:-/Applications/Magpie.app/Contents/MacOS/magpie}"
 STATE="$ROOT/.magpie-setup-state"
-ROLE_GROUPS=(role-communicator role-architect role-supervisor role-worker-code role-smart-worker role-critic role-auto-mode)
+ROLE_GROUPS=(role-communicator role-architect role-reviewer role-worker-code role-smart-worker role-critic role-auto-mode)
 
 if [[ ! -x "$MAGPIE" ]]; then
   printf 'Magpie not found at %s; set MAGPIE to its executable.\n' "$MAGPIE" >&2
@@ -36,14 +36,13 @@ fi
 # environment variables (comma-separated model IDs in priority order) to adapt
 # to your own provider/model pool without editing agents or skills.
 ROLE_COMMUNICATOR_MODELS="${ROLE_COMMUNICATOR_MODELS:-agy-cli/gemini-4-neon}"
-# Omit `:xhigh` on gpt-6.2-astra so CLI `--effort` (default `xhigh` via astra-architect.md)
-# and MCP `ask_astra(effort=...)` can dynamically adjust reasoning effort per call.
-ROLE_ARCHITECT_MODELS="${ROLE_ARCHITECT_MODELS:-codex/gpt-6.2-astra,agy-cli/gemini-4-carbon,codex/gpt-6.2-sol:high}"
-ROLE_SUPERVISOR_MODELS="${ROLE_SUPERVISOR_MODELS:-agy-cli/gemini-4-carbon,kimi/k3.1-pro,agy-cli/gemini-4-neon}"
-ROLE_WORKER_CODE_MODELS="${ROLE_WORKER_CODE_MODELS:-agy-cli/gemini-4-hydrogen,deepseek/deepseek-flash}"
-ROLE_SMART_WORKER_MODELS="${ROLE_SMART_WORKER_MODELS:-agy-cli/gemini-4-carbon,kimi/k3.1-pro,codex/gpt-6.2-sol:high}"
-# Omit `:effort` suffix on primary model so critic.md (`effort: high`) and MCP `run_critic(effort=...)` apply cleanly.
-ROLE_CRITIC_MODELS="${ROLE_CRITIC_MODELS:-codex/gpt-6.2-sol,kimi/k3.1-pro,agy-cli/gemini-4-carbon}"
+# Omit `:effort` suffixes on primary codex/gpt-6.3-astra models so agent frontmatter defaults
+# (astra=xhigh, reviewer=high, smart-worker=medium, critic=high) and per-call MCP `effort=...` apply cleanly.
+ROLE_ARCHITECT_MODELS="${ROLE_ARCHITECT_MODELS:-codex/gpt-6.3-astra,codex/gpt-6.2-sol:high,openai-next/claude-opus-5-5}"
+ROLE_REVIEWER_MODELS="${ROLE_REVIEWER_MODELS:-codex/gpt-6.3-astra}"
+ROLE_WORKER_CODE_MODELS="${ROLE_WORKER_CODE_MODELS:-cursor/grok-4.7@256k,cursor/grok-4.7@500k}"
+ROLE_SMART_WORKER_MODELS="${ROLE_SMART_WORKER_MODELS:-codex/gpt-6.3-astra,cursor/grok-4.7@256k,cursor/grok-4.7@500k}"
+ROLE_CRITIC_MODELS="${ROLE_CRITIC_MODELS:-codex/gpt-6.3-astra,cursor/grok-4.7@256k,cursor/grok-4.7@500k}"
 ROLE_AUTO_MODE_MODELS="${ROLE_AUTO_MODE_MODELS:-deepseek/deepseek-flash,zcode/GLM-5.3-Flash}"
 
 "$MAGPIE" group add role-communicator \
@@ -54,8 +53,8 @@ ROLE_AUTO_MODE_MODELS="${ROLE_AUTO_MODE_MODELS:-deepseek/deepseek-flash,zcode/GL
   "models=$ROLE_ARCHITECT_MODELS" \
   routing=order stays=session
 
-"$MAGPIE" group add role-supervisor \
-  "models=$ROLE_SUPERVISOR_MODELS" \
+"$MAGPIE" group add role-reviewer \
+  "models=$ROLE_REVIEWER_MODELS" \
   routing=order stays=session
 
 "$MAGPIE" group add role-worker-code \

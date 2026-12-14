@@ -29,7 +29,7 @@ flowchart TB
     L1 -. "Mode 2 · commlaude-agy (Zero MCP / Zero Magpie)" .-> AGY["Antigravity Native Subagents<br/>define_subagent / invoke_subagent (Model=inherit)<br/>reuses the same 5 role prompts & 7 workflows"]
 
     MCP --> L2["L2 Architect · ask_astra / astra-architect (read-only + web)<br/>group/role-architect<br/>first-principles vs. pragmatic blueprint"]
-    MCP --> L3["L3 Reviewer · run_supervisor / reviewer (read + test)<br/>group/role-supervisor<br/>task graph · independent code review"]
+    MCP --> L3["L3 Reviewer · run_reviewer / reviewer (read + test)<br/>group/role-reviewer<br/>task graph · independent code review"]
     MCP --> L4a["L4a Worker · run_worker / worker (read/write/scout)<br/>group/role-worker-code<br/>scoped code · tests · docs · scouting"]
     MCP --> L4b["L4b Smart Worker · run_smart_worker / smart-worker (read/write/web)<br/>group/role-smart-worker<br/>parallel paper reading · synthesis · writing"]
     MCP --> L4c["L4c Research Critic · run_critic / critic (read/web/bash)<br/>group/role-critic<br/>pre-scout leads · falsification · counterexamples"]
@@ -48,7 +48,7 @@ $ ./bin/orchestra-audit --since '2026-11-23T00:00:00Z'
 | ------------------------ | -------------- | ----- | ------ | ------ |
 | group/role-communicator  | <hub-model>    |    12 |   6420 |      0 |
 | group/role-architect     | <arch-model>   |     2 |  18900 |      0 |
-| group/role-supervisor    | <review-model> |     4 |  14300 |      0 |
+| group/role-reviewer    | <review-model> |     4 |  14300 |      0 |
 | group/role-worker-code   | <code-model>   |     8 |   4150 |      0 |
 | group/role-smart-worker  | <smart-model>  |     5 |  22100 |      0 |
 | group/role-critic        | <critic-model> |     2 |  16400 |      0 |
@@ -78,7 +78,7 @@ To keep orchestration both lightweight and rigorous, `commlaude` separates conce
 
 - **Portable Orchestration Skill & Host-Agnostic L1 (`skills/commlaude/SKILL.md` + `bin/commlaude-mcp`)**: Orchestration lives as a standard portable `SKILL.md` driving a zero-dependency local stdio MCP server. Use your preferred IDE/Agent as L1 while isolated Claude Code + Magpie runs the specialist subagents — or launch the standalone CLI (`bin/claude-orchestra`) whenever you want terminal-only mode.
 - **Voice Isolation ("Thinker Thinks, Communicator Speaks")**: L2 Architect (`ask_astra`) is strictly read-only and outputs raw **Bold/First-Principles vs. Pragmatic** blueprints. L1 translates them into plain trade-offs, adds an independent engineering critique, and waits for explicit human approval before any code is written.
-- **Symmetric Engineering & Research Verification**: On the coding track, `run_worker` edits only `allowed_files` and `run_supervisor` independently runs tests with no file-write tools (capped at 2 revision rounds). On the research track, `run_smart_worker` handles parallel deep reading/synthesis while `run_critic` acts as its read-only adversarial companion (`Web` + read-only/ephemeral `Bash`, strictly isolated from `ask_astra`).
+- **Symmetric Engineering & Research Verification**: On the coding track, `run_worker` edits only `allowed_files` and `run_reviewer` independently runs tests with no file-write tools (capped at 2 revision rounds). On the research track, `run_smart_worker` handles parallel deep reading/synthesis while `run_critic` acts as its read-only adversarial companion (`Web` + read-only/ephemeral `Bash`, strictly isolated from `ask_astra`).
 - **Model-Agnostic Routing**: Zero vendor or model names are hardcoded in agents, skills, or commands. Every role binds to `group/role-*`; swap models, adjust fallback chains, or apply schedules at the gateway layer without editing prompts.
 
 ### How it compares
@@ -88,7 +88,7 @@ To keep orchestration both lightweight and rigorous, `commlaude` separates conce
 | Works across Antigravity, Cursor, Codex & Claude Code | No | No | **Portable Skill (`skills/commlaude/`) + `bin/commlaude-mcp`** |
 | Separate models for comm, architecture, review, fast code, research & critic | No | Manual | **7 semantic `group/role-*` groups** |
 | Read-only architect + human approval gate before edits | No | Prompt-only | **Enforced tool & workflow gate (`ask_astra`)** |
-| Independent code reviewer with test execution and no file-write tools | No | Rarely | **Enforced (`run_supervisor`: `Read/Grep/Glob/Bash`)** |
+| Independent code reviewer with test execution and no file-write tools | No | Rarely | **Enforced (`run_reviewer`: `Read/Grep/Glob/Bash`)** |
 | Native parallel batch research/writing + heterogeneous critic companion | Manual | Ad-hoc | **`run_smart_worker` ↔ `run_critic` (isolated from `astra`)** |
 | Optional terminal-only standalone CLI with matching slash commands | N/A | Manual | **`bin/claude-orchestra` + 7 slash commands** |
 | Auto Mode permission classifier pinned away from main model | No | No | **`CLAUDE_CODE_AUTO_MODE_SERVER=0`** |
@@ -179,7 +179,7 @@ Ask your L1 agent directly — e.g. *"use commlaude's astra to compare architect
 ```bash
 ROLE_COMMUNICATOR_MODELS="<primary>,<fallback>" \
 ROLE_ARCHITECT_MODELS="<primary>,<fallback>" \
-ROLE_SUPERVISOR_MODELS="<primary>,<fallback>" \
+ROLE_REVIEWER_MODELS="<primary>,<fallback>" \
 ROLE_WORKER_CODE_MODELS="<primary>,<fallback>" \
 ROLE_SMART_WORKER_MODELS="<primary>,<fallback>" \
 ROLE_CRITIC_MODELS="<primary>,<fallback>" \
@@ -204,14 +204,14 @@ All five specialist tools run concurrently (supporting parallel waves), accept `
 
 | MCP Tool | Underlying Agent, Default Harness & Route | Tool Boundary & Usage |
 | --- | --- | --- |
-| `ask_astra` | `astra-architect` (**Codex CLI** default, `group/role-architect`, default `effort=xhigh`) | Kernel read-only sandbox + Web (`--sandbox read-only` under Codex; `Edit/Write/MultiEdit/NotebookEdit/Bash` disallowed under Claude); supports `mode="architecture" \| "diagnosis" \| "critique"`, `effort="low" \| "medium" \| "high" \| "xhigh" \| "max"`, `harness`, and `background: true` |
-| `run_supervisor` | `reviewer` (**Codex CLI** default, `group/role-supervisor`) | Kernel read-only sandbox + safe verification; defaults to `mode="REVIEW"`, supports `mode="DECOMPOSE"`, `effort`, `harness`, and `background: true` |
+| `ask_astra` | `astra-architect` (**Codex CLI** default, `group/role-architect`, default `effort=xhigh`) | Kernel read-only sandbox + Web (`--sandbox read-only` under Codex; `Edit/Write/MultiEdit/NotebookEdit/Bash` disallowed under Claude); supports `mode="architecture" \| "diagnosis" \| "critique"`, `effort="low" \| "medium" \| "high" \| "xhigh" \| "max" \| "ultra"`, `harness`, and `background: true` |
+| `run_reviewer` | `reviewer` (**Codex CLI** default, `group/role-reviewer`, default `effort=high`) | Kernel read-only sandbox + safe verification; defaults to `mode="REVIEW"`, supports `mode="DECOMPOSE"`, `effort="low".."ultra"`, `harness`, and `background: true` |
 | `run_worker` | `worker` (**Claude Code** default, `group/role-worker-code`) | `mode="execution"` or read-only `mode="scout"`; optional `harness="codex"`, `worktree: true`, `background: true` |
-| `run_smart_worker` | `smart-worker` (**Codex CLI** default, `group/role-smart-worker`, default `effort=high`) | Deep reading, synthesis & writing (`--sandbox workspace-write`; pass `harness="claude"` when mid-run local PNG reading is needed); optional `effort`, `worktree: true`, `background: true` |
-| `run_critic` | `critic` (**Codex CLI** default, `group/role-critic`, default `effort=high`) | Kernel read-only sandbox + Web + inline ephemeral `Bash` counterexamples; supports `mode="post_audit" \| "pre_scout"`, `effort="low" \| "medium" \| "high" \| "xhigh" \| "max"`, `harness`, and `background: true` |
+| `run_smart_worker` | `smart-worker` (**Codex CLI** default, `group/role-smart-worker`, default `effort=medium`) | Deep reading, synthesis & writing (`--sandbox workspace-write`; pass `harness="claude"` when mid-run local PNG reading is needed); optional `effort="low".."ultra"`, `worktree: true`, `background: true` |
+| `run_critic` | `critic` (**Codex CLI** default, `group/role-critic`, default `effort=high`) | Kernel read-only sandbox + Web + inline ephemeral `Bash` counterexamples; supports `mode="post_audit" \| "pre_scout"`, `effort="low" \| "medium" \| "high" \| "xhigh" \| "max" \| "ultra"`, `harness`, and `background: true` |
 | `check_job` / `cancel_job` / `bin/commlaude-wait` | Local MCP job registry (`logs/jobs/`) | `bin/commlaude-wait` blocks on 1+ background `job_id`s (`--all`/`--any`) as a host background command so Antigravity wakes the main chat on completion with zero LLM polling; `check_job` inspects/polls any job (`wait_seconds` `0..120`, or omit `job_id` to list recent jobs); `cancel_job` terminates a running job's process group |
 
-Optional MCP env vars: `COMMLAUDE_HARNESS` (global `codex` / `claude` override), `COMMLAUDE_HARNESS_<TOOL>` (per-tool override, e.g. `COMMLAUDE_HARNESS_RUN_WORKER=codex`), `COMMLAUDE_MCP_TIMEOUT` (default `600`), `COMMLAUDE_MCP_PERMISSION_MODE` (default `auto`, writable Claude workers only), `COMMLAUDE_LOG_DIR` (default `<repo>/logs/jobs`). Isolated Codex state lives under `.codex/` via `CODEX_HOME` (never touching `~/.codex/`). Periodically prune old job logs and isolated `.claude/projects/` session histories with `./bin/orchestra-gc --dry-run` (default `--days 7 --keep-jobs 30`, preserving active jobs and `memory/`).
+Optional MCP env vars: `COMMLAUDE_HARNESS` (global `codex` / `claude` override), `COMMLAUDE_HARNESS_<TOOL>` (per-tool override, e.g. `COMMLAUDE_HARNESS_RUN_WORKER=codex`), `COMMLAUDE_MCP_TIMEOUT` (default `900`), `COMMLAUDE_MCP_PERMISSION_MODE` (default `auto`, writable Claude workers only), `COMMLAUDE_LOG_DIR` (default `<repo>/logs/jobs`). Isolated Codex state lives under `.codex/` via `CODEX_HOME` (never touching `~/.codex/`). Periodically prune old job logs and isolated `.claude/projects/` session histories with `./bin/orchestra-gc --dry-run` (default `--days 7 --keep-jobs 30`, preserving active jobs and `memory/`).
 
 ### Seven Orchestration Workflows (Pick the Lightest Fit)
 
@@ -220,12 +220,12 @@ Defined in [`skills/commlaude/SKILL.md`](./skills/commlaude/SKILL.md) (with 1-to
 | Workflow | Primary MCP Tool(s) | Optional CLI Slash | Best For | Guardrails |
 | --- | --- | --- | --- | --- |
 | **Astra Council** | `ask_astra` | `/astra` | Architecture design, hard debugging, first-principles trade-offs | Strictly read-only; anti-anchoring `<400`-word brief; no code edits |
-| **Standalone Review** | `run_supervisor(mode="REVIEW")` | `/reviewer` | Independent review of code, diffs, commits/PRs, tests, or docs | Fresh session; read-only + safe `Bash`; severity gate `likelihood * severity >= 12` |
+| **Standalone Review** | `run_reviewer(mode="REVIEW")` | `/reviewer` | Independent review of code, diffs, commits/PRs, tests, or docs | Fresh session; read-only + safe `Bash`; severity gate `likelihood * severity >= 12` |
 | **Direct Worker** | `run_worker` | `/worker` | Clear single-packet edits, bug fixes, tests, docs, or read-only scouting | `mode="execution"` or read-only `mode="scout"`; no independent review |
 | **Parallel Smart Worker** | `run_smart_worker` (parallel waves) | `/smarter` | Deep paper reading, literature synthesis, research writing, batch analysis | Disjoint `allowed_files`; optional `run_critic` companion (isolated from `ask_astra`) |
 | **Research Critic** | `run_critic` | `/critic` | Adversarial research critique, cross-disciplinary pre-scout, or `smart-worker` audit | Unfiltered primary paths; read-only + Web + ephemeral `Bash`; `VERIFIED_DEFECT` vs `UNVERIFIED_LEAD` |
-| **Fast Delegate** | `run_supervisor` + `run_worker` / `run_smart_worker` | `/fast-delegate` | Well-defined feature implementation, scoped refactors, multi-file fixes | Skips architecture gate; keeps independent test execution & review (max 2 rounds) |
-| **Full Orchestra** | `ask_astra` → `run_supervisor` ↔ `run_worker` / `run_smart_worker` | `/commlaude` | Ambiguous features, large refactors, research-to-code work | **Human must approve blueprint before edits**; max 2 revision rounds per packet |
+| **Fast Delegate** | `run_reviewer` + `run_worker` / `run_smart_worker` | `/fast-delegate` | Well-defined feature implementation, scoped refactors, multi-file fixes | Skips architecture gate; keeps independent test execution & review (max 2 rounds) |
+| **Full Orchestra** | `ask_astra` → `run_reviewer` ↔ `run_worker` / `run_smart_worker` | `/commlaude` | Ambiguous features, large refactors, research-to-code work | **Human must approve blueprint before edits**; max 2 revision rounds per packet |
 
 #### Research Companion Loop (`smarter ↔ critic`, Strictly Isolated from `astra`)
 
@@ -268,7 +268,7 @@ All agents, skills, and commands bind exclusively to these **7 semantic routing 
 | --- | --- | --- | --- | --- |
 | **L1 Hub** | `group/role-communicator` | Host agent (Skill + MCP) or CLI L1 | Natural communication, strong context curation, translation, state tracking | `routing=order` `stays=session` |
 | **L2 Architect** | `group/role-architect` | Read-only + Web | Deep first-principles reasoning, failure-mode modeling, dual-option design | `routing=order` `stays=session` |
-| **L3 Supervisor** | `group/role-supervisor` | Read-only + `Bash` tests | Strict task decomposition, edge-case sensitivity, independent code review | `routing=order` `stays=session` |
+| **L3 Reviewer** | `group/role-reviewer` | Read-only + `Bash` tests | Strict task decomposition, edge-case sensitivity, independent code review | `routing=order` `stays=session` |
 | **L4a Worker** | `group/role-worker-code` | Read/Write + `Bash` + Scout | Fast, cost-effective implementation, tests, docs, and read-only scouting | `routing=order` `stays=auto` |
 | **L4b Smart Worker** | `group/role-smart-worker` | Read/Write + `Bash` + Web | High reasoning, long-document fidelity, creative synthesis & batch analysis | `routing=order` `stays=session` |
 | **L4c Research Critic** | `group/role-critic` | Read-only + `Bash` + Web | Heterogeneous skeptical reasoning, counterexample construction, cross-field leads | `routing=order` `stays=session` |

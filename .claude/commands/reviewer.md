@@ -7,7 +7,7 @@ argument-hint: <files, diff, commit/PR, or artifact to review>
 
 Execute this workflow directly — its complete instructions are already loaded below. Do **not** invoke the `Skill` tool for `reviewer-direct`.
 
-Use this path when you want an independent, strictly read-only review of existing code, diffs, commits, tests, scripts, or documents without decomposing tasks or making edits. Neon stays the sole coordinator at depth 1 and invokes `reviewer` (`group/role-supervisor`) directly in `MODE: REVIEW`.
+Use this path when you want an independent, strictly read-only review of existing code, diffs, commits, tests, scripts, or documents without decomposing tasks or making edits. Neon stays the sole coordinator at depth 1 and invokes `reviewer` (`group/role-reviewer`) directly in `MODE: REVIEW`.
 
 ## Hard Guardrails
 
