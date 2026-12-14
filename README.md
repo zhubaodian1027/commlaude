@@ -59,6 +59,7 @@ $ ./bin/orchestra-audit --since '2026-11-23T00:00:00Z'
 > `commlaude` ships two co-located modes in a single repository (sharing one `.claude/agents/*.md` single source of truth for all 5 specialist personas and 7 workflows):
 > - **Multi-Model MCP Mode ([`skills/commlaude/SKILL.md`](./skills/commlaude/SKILL.md) + [`bin/commlaude-mcp`](./bin/commlaude-mcp))**: Runs isolated **Codex CLI** (`CODEX_HOME` in `.codex/`) and **Claude Code** (`CLAUDE_CONFIG_DIR` in `.claude/`) specialist subagents backed by Magpie `group/role-*` routing — leaving `~/.claude/`, `~/.codex/`, and existing Magpie bindings untouched.
 > - **Antigravity Native Mode ([`skills/commlaude-agy/SKILL.md`](./skills/commlaude-agy/SKILL.md))**: **Zero MCP, zero Magpie, zero external CLI setup** — runs purely on Antigravity native `define_subagent` / `invoke_subagent` (`Model="inherit"`) with event-driven wakeup.
+> - **Antigravity Hybrid Mode (`antigravity-hybrid` in [`skills/commlaude/SKILL.md`](./skills/commlaude/SKILL.md))**: Mix native Antigravity subagents and `commlaude` MCP per role (default: native `Model="inherit"` for `smart-worker` waves + MCP Codex `group/role-*` for `critic` / `astra` / `reviewer` with shared `work_cache/` staging and cross-backend `Verify-or-Rebut`).
 
 ---
 
@@ -169,7 +170,7 @@ ln -sfn /path/to/commlaude/skills/commlaude ~/.claude/skills/commlaude
 
 ### 4. Use it naturally from your host chat
 
-Ask your L1 agent directly — e.g. *"use commlaude's astra to compare architecture options"*, *"run commlaude smarter on these 4 papers and follow with a critic post-audit"*, or *"run a full commlaude workflow for this refactor"*.
+Ask your L1 agent directly — e.g. *"use commlaude's astra to compare architecture options"*, *"run commlaude smarter on these 4 papers and follow with a critic post-audit"*, *"run commlaude hybrid (AGY native smarter + MCP critic) on these papers"*, or *"run a full commlaude workflow for this refactor"*.
 
 <details>
 <summary><strong>Optional: override default models via environment variables</strong></summary>

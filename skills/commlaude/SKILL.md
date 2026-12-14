@@ -1,6 +1,6 @@
 ---
 name: commlaude
-description: Multi-model L1-L4 orchestration via local commlaude MCP (ask_astra, run_reviewer, run_worker, run_smart_worker, run_critic). Use when the user invokes commlaude, astra, reviewer, worker, smarter, or critic workflows—not for simple single-turn edits.
+description: Multi-model L1-L4 orchestration via local commlaude MCP (ask_astra, run_reviewer, run_worker, run_smart_worker, run_critic) and Antigravity per-role hybrid routing (native subagents + MCP mix). Use when the user invokes commlaude, hybrid/混搭, astra, reviewer, worker, smarter, or critic workflows—not for simple single-turn edits.
 ---
 
 # commlaude — Multi-Model Orchestration Router
@@ -9,8 +9,12 @@ You are the **L1 Communicator & Hub**: frame crisp contracts, enforce human appr
 
 ## Execution Backends & Supporting References (Progressive Disclosure)
 
-- **`mcp` (Default)**: Dispatch specialists via the local `commlaude` MCP server (`ask_astra`, `run_reviewer`, `run_worker`, `run_smart_worker`, `run_critic`, `check_job`, `cancel_job`).
-- **`antigravity-native` (`commlaude-agy`)**: Triggered when the user invokes `commlaude-agy` or asks for native Gemini subagents / no MCP `run_*`. **Read [`references/antigravity-native.md`](./references/antigravity-native.md) first** and never call `ask_astra`, `run_*`, `check_job`, `cancel_job`, or `bin/commlaude-wait`.
+- **`mcp` (Default)**: Dispatch all specialists via the local `commlaude` MCP server (`ask_astra`, `run_reviewer`, `run_worker`, `run_smart_worker`, `run_critic`, `check_job`, `cancel_job`).
+- **`antigravity-hybrid` (Per-Role Native + MCP Mix)**: Triggered in Antigravity when the user asks for `hybrid` / `混搭` or assigns different backends per role (e.g., native AGY `smarter` + MCP `critic`). **Read [`references/antigravity-native.md`](./references/antigravity-native.md)** (especially `## Hybrid Mode`) before dispatch. Default hybrid preset unless the user overrides specific roles:
+  - `smart-worker` (`smarter`) → **Antigravity Native** (`invoke_subagent(TypeName="smart-worker", Model="inherit")`, same model as main conversation).
+  - `critic`, `astra-architect`, `reviewer` → **`commlaude` MCP** (`run_critic`, `ask_astra`, `run_reviewer` via isolated Codex CLI + Magpie `group/role-*`, giving OS-enforced read-only isolation and true cross-family critique).
+  - `worker` → **`commlaude` MCP** `run_worker` by default (or AGY native `worker` / `worker-scout` when requested).
+- **`antigravity-native` (`commlaude-agy`, Pure Native / Zero MCP)**: Triggered when the user invokes `commlaude-agy` or asks for pure native Gemini subagents / no MCP `run_*`. **Read [`references/antigravity-native.md`](./references/antigravity-native.md) first** and never call `ask_astra`, `run_*`, `check_job`, `cancel_job`, or `bin/commlaude-wait`.
 - **Operational details (load only when needed)**: Read [`references/runtime-ops.md`](./references/runtime-ops.md) when handling `commlaude-wait` sandbox denial fallbacks, Claude harness `permission_mode` / PNG inspection overrides, >30m long-running jobs, staged `.txt` cleanup, or `orchestra-audit` attribution.
 
 ## Role & MCP Tool Map

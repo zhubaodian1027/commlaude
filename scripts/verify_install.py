@@ -329,6 +329,7 @@ def main() -> int:
             "KILL_CANDIDATE",
             "likelihood * severity >= 12",
             "antigravity-native.md",
+            "antigravity-hybrid",
             "commlaude-agy",
         ):
             if token not in portable_text:
@@ -351,6 +352,9 @@ def main() -> int:
             "worker-scout",
             "smart-worker",
             "critic",
+            "Hybrid Mode",
+            "antigravity-hybrid",
+            "work_cache/",
         ):
             if token not in agy_ref_text:
                 errors.append(f"skills/commlaude/references/antigravity-native.md: missing token {token!r}")

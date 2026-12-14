@@ -59,6 +59,7 @@ $ ./bin/orchestra-audit --since '2026-11-23T00:00:00Z'
 > `commlaude` 在同一仓库内提供两种并列模式（共享同一份 `.claude/agents/*.md` 角色真源与 7 档工作流，零维护漂移）：
 > - **多模型 MCP 版（[`skills/commlaude/SKILL.md`](./skills/commlaude/SKILL.md) + [`bin/commlaude-mcp`](./bin/commlaude-mcp)）**：通过隔离的 `.codex/`（`CODEX_HOME`）与 `.claude/`（`CLAUDE_CONFIG_DIR`）调度 **Codex CLI + Claude Code** 子代理与 Magpie `group/role-*` 路由，**绝不修改全局 `~/.claude/`、`~/.codex/` 或你原有的 Magpie 绑定**。
 > - **纯 Antigravity 原生版（[`skills/commlaude-agy/SKILL.md`](./skills/commlaude-agy/SKILL.md)）**：**零 MCP、零 Magpie、零外挂 CLI 依赖**，全部通过 Antigravity 原生 `define_subagent` / `invoke_subagent`（默认 `Model="inherit"`）与原生事件唤醒运行。
+> - **Antigravity 按角色混搭版（[`skills/commlaude/SKILL.md`](./skills/commlaude/SKILL.md) `antigravity-hybrid`）**：在同一会话内按角色自由混搭原生子代理与 MCP（默认 `smart-worker` 走 AGY 原生 `Model="inherit"` 同主对话模型，`critic` / `astra` / `reviewer` 走 MCP Codex + Magpie `group/role-*` 实现内核只读沙箱与跨家族对抗，共享 `work_cache/` 并无缝衔接 1 轮 `Verify-or-Rebut`）。
 
 ---
 
@@ -172,7 +173,7 @@ ln -sfn /path/to/commlaude/skills/commlaude ~/.claude/skills/commlaude
 现在就可以在你的 L1 对话里直接点名调用——例如*“用 commlaude 的 astra 对比两套架构方案”*、*“用 commlaude 的 smarter 并行精读这 4 篇论文，再用 critic 做一轮 post-audit”*，或*“走完整 commlaude 流程重构这个模块”*。
 
 > [!TIP]
-> **纯 Antigravity 原生子代理模式（`commlaude-agy`，零 MCP `run_*` 调用）**：如果你在 Antigravity 里希望完整沿用这 7 档工作流与 L1–L4 角色约束，但所有子代理全部走 Antigravity 原生子代理（默认 `Model="inherit"`，跟随当前主对话 Gemini 模型，不走 Magpie / Codex / Claude MCP），直接点名 **`commlaude-agy`**（或在 `commlaude` 对话里说明“用原生子代理 / 不跑 run”）即可。详见 [`skills/commlaude-agy/SKILL.md`](./skills/commlaude-agy/SKILL.md) 与 [`skills/commlaude/references/antigravity-native.md`](./skills/commlaude/references/antigravity-native.md)。
+> **纯原生（`commlaude-agy`）与按角色混搭（`hybrid`）**：在 Antigravity 里点名 **`commlaude-agy`** 可全量走原生子代理（零 MCP）；点名 **`commlaude hybrid` / 混搭**（例如*“用 hybrid 跑 smarter+critic”*）则默认让 `smart-worker` 走 AGY 原生子代理（`Model="inherit"`，同主对话模型），而 `critic` / `astra` / `reviewer` 走 MCP Codex + Magpie（也支持逐角色自由覆写）。详见 [`skills/commlaude/references/antigravity-native.md`](./skills/commlaude/references/antigravity-native.md)。
 
 <details>
 <summary><strong>可选：通过环境变量自定义每个角色组的模型链</strong></summary>

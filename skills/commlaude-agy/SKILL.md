@@ -21,3 +21,4 @@ Read both companion specs once before dispatching your first specialist (no dupl
 - **Anti-recursion**: Set `EnableMCPTools: false` and `EnableSubagentTools: false` on every `define_subagent` call.
 - **Model selection**: Default to `Model="inherit"` on `invoke_subagent` (matches the main Gemini model; optionally use `Model="flash"` for routine `worker-scout` or mechanical `worker` tasks, or honor explicit user model requests).
 - **Reactive wait**: After dispatching 1+ `invoke_subagent` calls (3–5 concurrently for parallel waves), tell the user what is running and end your turn so Antigravity wakes you on reply.
+- **Need cross-family MCP roles too?** If the user asks to mix native subagents with `commlaude` MCP tools (e.g., native `smart-worker` + MCP `run_critic`), switch to `commlaude`'s **`antigravity-hybrid`** mode documented in [`../commlaude/references/antigravity-native.md`](../commlaude/references/antigravity-native.md) (`## Hybrid Mode`).

@@ -1,10 +1,14 @@
-# Antigravity Native Gemini Subagent Backend (`commlaude-agy`)
+# Antigravity Native & Hybrid Subagent Backend (`commlaude-agy` / `antigravity-hybrid`)
 
-Use this runbook when the user invokes `commlaude-agy` or asks to run `commlaude` / `paper-reading` on Antigravity native Gemini subagents (`原生子代理`, `纯 Gemini`, `不用 MCP`, or when `commlaude` MCP / external quota is unavailable).
+Use this runbook in two Antigravity modes:
+- **Pure Native (`commlaude-agy`)**: When the user invokes `commlaude-agy` or asks for `原生子代理` / `纯 Gemini` / `不用 MCP` (or when MCP / external quota is unavailable). Every L2–L4 specialist runs on Antigravity native subagents.
+- **Per-Role Hybrid (`antigravity-hybrid`)**: When the user invokes `commlaude` in `hybrid` / `混搭` mode or assigns different backends per role (e.g., native AGY `smart-worker` paired with MCP `run_critic` on Codex/GPT-6.3 Astra). Native-routed roles follow this runbook; MCP-routed roles follow [`../SKILL.md`](../SKILL.md).
 
 ## Core Backend Rules
 
-1. **Native tools only**: Do not call `ask_astra`, `run_reviewer`, `run_worker`, `run_smart_worker`, `run_critic`, `check_job`, `cancel_job`, or `bin/commlaude-wait`. Dispatch every L2–L4 specialist exclusively via `define_subagent`, `invoke_subagent`, `send_message`, and `manage_subagents`.
+1. **Backend scope (`commlaude-agy` vs. `antigravity-hybrid`)**:
+   - In **Pure Native (`commlaude-agy`)**, do **not** call `ask_astra`, `run_reviewer`, `run_worker`, `run_smart_worker`, `run_critic`, `check_job`, `cancel_job`, or `bin/commlaude-wait`; dispatch every L2–L4 specialist exclusively via `define_subagent`, `invoke_subagent`, `send_message`, and `manage_subagents`.
+   - In **Hybrid (`antigravity-hybrid`)**, dispatch native-routed roles via `define_subagent` / `invoke_subagent` / `send_message` and MCP-routed roles via `commlaude` MCP + `bin/commlaude-wait`. Only L1 calls MCP tools; native subagents never call MCP tools.
 2. **Same 7 workflows & contracts**: Keep every L1–L4 contract from [`../SKILL.md`](../SKILL.md) (anti-anchoring `<400`-word Astra briefs, human approval gate before implementation, Fresh-Eyes vs. Resume, review severity gate `likelihood * severity >= 12` / `severity >= 8`, 4-way critic evidence triage, 1-round `Verify-or-Rebut`, disjoint `allowed_files`, and `.orchestra/<run-id>/` artifacts).
 3. **Model tiering (`Model="inherit"` default)**: Use `Model="inherit"` on `invoke_subagent` so specialists match the main Gemini 4 Neon model. For routine, bounded scouting or mechanical edits (`worker-scout` or trivial `worker` packets), you may pass `Model="flash"` (or honor explicit user requests) to stretch quota while keeping `inherit` for planning, review, synthesis, and critique.
 4. **Anti-recursion**: Always set `EnableMCPTools: false` and `EnableSubagentTools: false` in `define_subagent` so subagents stay strictly at depth 1.
@@ -63,3 +67,26 @@ Append `Operate strictly in Scout Mode.` for `worker-scout`, and `Operate in Exe
 - **Explicit phase handoff over lossy compaction**: On multi-phase runs (`Full Orchestra` or multi-wave synthesis), persist verified decisions, key file paths, and open items in `.orchestra/<run-id>/` (or a brief handoff markdown) so a new phase can start cleanly instead of compacting a noisy thread.
 - **Long-running jobs (> 30 minutes)**: Have `worker` launch detached with persistent logs/PID/ETA, verify initial health, return `Status: LAUNCHED`, and exit immediately; use Antigravity's native `schedule` tool (not shell `sleep`) for the follow-up check near ETA.
 - **Cleanup**: Once results and any `Workspace="share"` changes are integrated, release finished subagents via `manage_subagents(Action="kill", ConversationIds=[...])`.
+
+## Hybrid Mode (`antigravity-hybrid` — Per-Role Native + MCP Mix)
+
+Use Hybrid mode in Antigravity to pair high-throughput native subagents (same model as main conversation, native multimodal reading, reactive wakeup) with isolated MCP Codex/Claude specialists (OS-enforced read-only sandboxes and true cross-family adversarial critique).
+
+### Default Hybrid Routing (Overridable Per Role)
+
+| Role | Default Hybrid Backend | Primitive | Why This Split Works |
+| --- | --- | --- | --- |
+| **`smart-worker` (`smarter`)** | **Antigravity Native** | `invoke_subagent(TypeName="smart-worker", Model="inherit")` | Matches main conversation model; fast parallel waves, native multimodal inspection, writes directly to `allowed_files`. |
+| **`critic`** | **`commlaude` MCP** | `run_critic(..., background=true)` (`codex` / `group/role-critic`) | Kernel read-only sandbox (no snapshot diff needed) + cross-family critique against native Gemini drafts. |
+| **`astra-architect`** | **`commlaude` MCP** | `ask_astra(..., background=true)` (`codex` / `group/role-architect`) | Kernel read-only architecture/diagnosis via `group/role-architect`. |
+| **`reviewer`** | **`commlaude` MCP** | `run_reviewer(..., background=true)` (`codex` / `group/role-reviewer`) | Independent cross-family code review & test execution in read-only sandbox. |
+| **`worker`** | **`commlaude` MCP** *(or Native if asked)* | `run_worker(...)` (or `invoke_subagent(TypeName="worker" \| "worker-scout", Model="inherit" \| "flash")`) | Keeps fast scoped edits/scouts flexible per user preference. |
+
+Explicit user per-role overrides always win (e.g., *"worker 也走原生"* or *"reviewer 走 AGY 原生"*).
+
+### Cross-Backend Handoff Rules
+
+1. **Shared Non-Hidden Staging (`work_cache/`)**: Stage all PDFs, text extracts, fetched URLs, and PNG crops inside a gitignored **non-hidden** directory under `cwd` (e.g., `work_cache/paper_extract/<ID>/`), never `.cache/` or `/tmp/`. Both native `smart-worker` (`read_file`) and sandboxed MCP `run_critic` see identical paths and line numbers without approval blocks or sandbox denials. Retain staged files until `post_audit` and any 1-round `Verify-or-Rebut` close.
+2. **Zero-Anchored Clean Handoff Envelope**: When sending native `smart-worker` deliverables to MCP `run_critic(mode="post_audit")`, pass **only** raw primary source paths (`work_cache/...`), draft paths, and objective rubric—never the native subagent's `conversationId`, self-report, or L1 commentary.
+3. **Phase-Separated Event-Driven Waiting (Zero Polling)**: Dispatch native waves with `invoke_subagent` and end your turn to wake reactively. Once the native wave completes, dispatch MCP `run_critic` / `ask_astra` / `run_reviewer` with `background: true` + a single `bin/commlaude-wait` background command (`WaitMsBeforeAsync=500`) and end your turn.
+4. **Cross-Backend `Verify-or-Rebut` (Max 1 Round)**: Feed `VERIFIED_DEFECT` items from MCP `run_critic` back into the original native `smart-worker` via `send_message(Recipient=<conversationId>, Message=...)` so it keeps full drafting context without re-ingesting sources. Because native `send_message` has no `web_search="disabled"` flag, explicitly state in the message: *"Do not call `search_web` in this revision pass; verify strictly against local staged sources in `work_cache/`."* Clean up finished native subagents with `manage_subagents(Action="kill", ...)` once the loop closes.
